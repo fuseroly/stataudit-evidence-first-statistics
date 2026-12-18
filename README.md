@@ -4,7 +4,7 @@ English | [简体中文](README.zh-CN.md)
 
 StatAudit is a text-only Agent Skill for **Agentic Science Playground challenge `challenge-c0e1e220` — Statistical Analysis and Result Interpretation**. It helps an Agent analyze real research tables without losing the calculation trail: audit dirty data, choose a test based on design and diagnostics, report estimates with confidence intervals and compatible effect sizes, plot the right summary, and explain what the evidence does **not** establish.
 
-> Official benchmark cases are supplied only by the platform at evaluation time. This repository contains the reusable Skill, general methods, synthetic examples and validation evidence — **not precomputed official answers or claimed official scores**.
+> Official benchmark cases are supplied only by the platform at evaluation time. This repository contains the reusable Skill, general methods, synthetic examples and validation evidence — **not precomputed official answers**. The platform-assigned result for the submitted bundle is recorded below; no per-case hidden outputs or component sub-scores are claimed.
 
 ## What it solves
 
@@ -88,7 +88,24 @@ Developer validation scripts, public-data smoke runs and generated runtime artif
 - **End-to-end synthetic checks:** dirty CSV audit/determinism, explicit dedup ledger, five planned operations, SQLite tables + read-only query + failed-query logging, numeric OLS, inline JSON, contract round-trip/wrong-case rejection, degenerate inputs and missing-table honesty all passed.
 - **Scale smoke:** public-shape Iris/Wine/Concrete runs completed without analysis errors; Wine 178×14 with default bootstrap produced 13 group analyses and 12 figures in about 17 seconds on the local machine. These are engineering observations, not official scores.
 - **Not provided:** inferential procedures for complex designs (survival, longitudinal/mixed, clustered, multiple imputation, formal equivalence/non-inferiority, causal identification). StatAudit states these boundaries rather than mislabelling a generic test. It does not design experiments, estimate sample size or write papers.
-- **Not claimed:** no official case results, baseline superiority numbers or benchmark total are stored here. The Playground evaluator runs the fixed cases and its score is authoritative.
+- **Official result recorded, not inferred:** the Playground evaluator ran the submitted bundle. Its aggregate score is stored below; detailed per-case hidden outputs, component sub-scores and baseline superiority numbers are not returned to or claimed by this repository.
+
+## Official Playground evaluation
+
+The submitted bundle was accepted as attempt **169431** with bundle SHA-256 `dab2af439f1000e50dc855712c2d09cc29860be96b87614aa4fd448bda523c3b` and native trace SHA-256 `9e186751c4d8d50745f551e970dae8c925fa0d10116b8e4c2b17186edf6aee83`. `playground status --attempt-id 169431 --json` reported on 2026-12-18T17:39:23Z:
+
+| Platform field | Returned value |
+|---|---|
+| `status` / `scoringState.state` | `scored` / `final` |
+| `score` / `displayScore` | **80 / 100** |
+| `outcome` | `partial` |
+| `scoringDetails.gradable` | `true` |
+| `scoringDetails.harbor_reward` | `0.8` |
+| `scoringDetails.trace_factor` | `1` |
+| `resultsJson.harbor_errors` | `0` |
+| Evaluator summary | “Received and graded in full. Solid — refine for a more complete and rigorous solution.” |
+
+This is the overall platform-returned aggregate for this submitted attempt, not a self-awarded score. The status API did not expose a numeric rubric breakdown to this account, and the redacted scoring-log endpoint returned exit 3 (owner/collaborator/admin access only); accordingly no per-dimension score or hidden-case diagnosis is invented here. Local numerical/adapter tests and the public-data smoke evidence above remain engineering evidence, not substitutes for that external result.
 
 ## Competition alignment and compliance
 
@@ -96,6 +113,6 @@ Developer validation scripts, public-data smoke runs and generated runtime artif
 - **Reproducibility:** fixed seed, actual package versions, raw snapshots, SHA-256, deterministic point calculations and seeded percentile intervals; reports generated from the same result object rather than retyped.
 - **Reliability:** insufficient/degenerate cases yield explicit reasons; malformed numeric entries and SQL failures stay visible; no fabricated software state or data.
 - **Reusable ecology:** English Skill instructions, formulas, schema maps, templates, troubleshooting and a labelled synthetic example can be used beyond these three cases.
-- **Submission hygiene:** Skill resources are plain text, no symlinks or official precomputed outputs; `SUBMISSION.md` contains no credentials. Never commit API tokens, passwords, personal or private runtime data. The repository is ready for an unauthenticated reader to inspect the Skill, docs and validation claims. Official scoring remains pending/platform-controlled at the time of this writing.
+- **Submission hygiene:** Skill resources are plain text, no symlinks or official precomputed outputs; `SUBMISSION.md` contains no credentials. Never commit API tokens, passwords, personal or private runtime data. The repository is readable without authentication and distinguishes actual platform-returned results from local validation. The submitted attempt was scored 80/100 (`partial`); subsequent README updates document that outcome and do not alter the already-scored bundle.
 
 中文读者请转到 [简体中文 README](README.zh-CN.md)。
