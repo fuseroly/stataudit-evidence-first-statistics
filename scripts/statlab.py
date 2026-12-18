@@ -42,6 +42,10 @@ except Exception as exc:  # pragma: no cover - exercised only in broken environm
     raise SystemExit("StatAudit requires NumPy and SciPy. Install requirements.txt; import error: " + repr(exc))
 
 import statcore as core  # noqa: E402
+try:
+    import case_adapter as adapter  # noqa: E402
+except Exception:  # the core engine remains usable without the manifest adapter
+    adapter = None
 
 TOOL = {"name": "StatAudit", "version": core.VERSION, "schema": "stataudit.result/v1"}
 SUPPORTED_TABLE_EXT = {".csv", ".tsv", ".tab", ".jsonl", ".ndjson", ".data", ".dat", ".txt"}
@@ -822,6 +826,7 @@ def analyze_group(
     table: dict, schema: list[dict], dataset_id: str, outcome: str, group: str, *,
     alpha: float = 0.05, seed: int = core.DEFAULT_SEED, B: int = core.DEFAULT_B,
     requested: str = "auto", question: Optional[str] = None, rid: Optional[str] = None,
+    include_levels: Optional[list[str]] = None, level_order: Optional[list[str]] = None,
 ) -> dict:
     smap = {s["name"]: s for s in schema}
     rid = rid or f"group__{core.slug(outcome)}__by__{core.slug(group)}"
@@ -833,6 +838,13 @@ def analyze_group(
     if smap[outcome]["role"] != "numeric":
         return base | {"status": "insufficient_evidence", "reason": f"Outcome {outcome!r} was not inferred as numeric (role={smap[outcome]['role']}). A different analysis type may be required."}
     levels = core.ordered_levels([r.get(group) for r in table["rows"]])
+    if include_levels:
+        wanted = [str(x) for x in include_levels]
+        present = set(levels)
+        levels = [x for x in wanted if x in present]
+    if level_order:
+        order = {str(x): i for i, x in enumerate(level_order)}
+        levels = sorted(levels, key=lambda x: (order.get(str(x), len(order)), str(x)))
     if len(levels) < 2:
         return base | {"status": "insufficient_evidence", "reason": "Fewer than two observed groups."}
     if len(levels) > 30:
@@ -872,6 +884,8 @@ def analyze_group(
     base["n_rows_in_view"] = len(table["rows"])
     base["n_used"] = sum(len(a) for a in arrays)
     base["n_excluded"] = excluded
+    if include_levels:
+        base["requested_levels"] = [str(x) for x in include_levels]
     base["exclusions_note"] = "Available-case analysis for this outcome and grouping only; excluded counts are explicit. Missing outcomes are not zero-filled or imputed."
     if len(arrays) == 2:
         inf = core.two_group_inference(arrays[0], arrays[1], alpha=alpha, seed=seed, B=B, requested=requested)
@@ -1192,7 +1206,16 @@ def extract_output_contract(manifest: Any) -> Any:
 def contract_field_names(contract: Any) -> list[str]:
     names: list[str] = []
     if isinstance(contract, dict):
-        inner = contract.get("fields") or contract.get("required_fields") or contract.get("properties")
+        # JSON Schema distinguishes required fields from optional properties.
+        # Honour `required` when present; treating every property as mandatory
+        # produced false "missing contract" alarms.
+        req = contract.get("required")
+        props = contract.get("properties")
+        inner = contract.get("fields") or contract.get("required_fields")
+        if isinstance(req, list) and req:
+            inner = req
+        elif inner is None and isinstance(props, (dict, list)):
+            inner = props
         if isinstance(inner, (dict, list)):
             if isinstance(inner, dict):
                 names.extend(str(k) for k in inner)
@@ -1205,7 +1228,8 @@ def contract_field_names(contract: Any) -> list[str]:
                             if isinstance(item.get(k), str):
                                 names.append(item[k]); break
         if not names:
-            names.extend(str(k) for k in contract if not str(k).startswith("_"))
+            metadata = {"type", "title", "description", "version", "$schema", "additionalProperties", "properties", "required"}
+            names.extend(str(k) for k in contract if not str(k).startswith("_") and str(k) not in metadata)
     elif isinstance(contract, list):
         for item in contract:
             if isinstance(item, str):
@@ -1358,6 +1382,8 @@ def planned_analyze_dataset(table: dict, schema: list[dict], dataset_id: str, op
     fig_paths: list[str] = []
     figdir = outdir / "figures"
     for i, op in enumerate(ops):
+        if adapter is not None:
+            op = adapter.resolve_op_columns(op, table.get("columns", []))
         typ = str(op.get("type", "")).lower()
         rid = op.get("id") or f"plan_{i + 1}__{core.slug(typ)}"
         a = float(op.get("alpha", alpha))
@@ -1376,7 +1402,8 @@ def planned_analyze_dataset(table: dict, schema: list[dict], dataset_id: str, op
                 if typ in {"anova", "welch_anova", "kruskal", "student_t", "welch_t", "mann_whitney"} and method == "auto":
                     method = typ
                 r = analyze_group(table, schema, dataset_id, op.get("outcome") or op.get("variable") or op.get("y"), op.get("group") or op.get("by") or op.get("x"),
-                                  alpha=a, seed=s, B=b, requested=method, question=question, rid=rid)
+                                  alpha=a, seed=s, B=b, requested=method, question=question, rid=rid,
+                                  include_levels=op.get("include_levels"), level_order=op.get("group_order"))
             elif typ in {"paired_comparison", "paired", "paired_t"}:
                 cols = op.get("columns") or [op.get("col1") or op.get("x") or op.get("outcome_1"), op.get("col2") or op.get("y") or op.get("outcome_2")]
                 if len(cols) != 2:
@@ -1670,13 +1697,25 @@ def analyze_pipeline(input_path: Path, outdir: Path, workdir: Path, *, case_arg:
     plan = read_json_if_possible(Path(plan_path)) if plan_path else None
     if plan_path and plan is None:
         raise ValueError(f"Could not read plan JSON: {plan_path}")
+    auto_plan_source: Optional[str] = None
+    if not plan_path and adapter is not None and isinstance(manifest, dict):
+        # A runtime case may carry an explicit, researcher-supplied
+        # analysis_plan. Treat that as a plan, not as an invitation to run a
+        # broad exploratory screen over every column.
+        try:
+            candidate_plan = adapter.extract_case_plan(manifest)
+        except Exception:
+            candidate_plan = None
+        if candidate_plan:
+            plan = candidate_plan
+            auto_plan_source = str(candidate_plan.get("plan_source") or "case.json")
     if isinstance(plan, list):
         plan_obj: dict[str, Any] = {"analyses": plan}
     elif isinstance(plan, dict):
         plan_obj = plan
     else:
         plan_obj = {}
-    explicit = bool(plan_path)
+    explicit = bool(plan_path) or auto_plan_source is not None
     if explicit and "analyses" not in plan_obj and "operations" not in plan_obj and "type" not in plan_obj:
         raise ValueError("Plan JSON must contain an 'analyses' list (or a single 'type').")
     ops = plan_obj.get("analyses") if "analyses" in plan_obj else plan_obj.get("operations")
@@ -1703,12 +1742,87 @@ def analyze_pipeline(input_path: Path, outdir: Path, workdir: Path, *, case_arg:
         used_ids[t["dataset_id"]] += 1
         if used_ids[t["dataset_id"]] > 1:
             t["dataset_id"] += f"_{used_ids[t['dataset_id']]}"
+    derived_ledger: list[dict] = []
+    derive_spec = plan_obj.get("derive")
+    if derive_spec is None and isinstance(manifest, dict):
+        for k in ("derive", "derived_columns", "derived_variables", "derivations"):
+            if manifest.get(k) is not None:
+                derive_spec = manifest[k]
+                break
+    if adapter is not None and derive_spec is not None:
+        for table in tables:
+            for entry in adapter.apply_derive(table, derive_spec):
+                entry = dict(entry)
+                entry["dataset_id"] = table["dataset_id"]
+                derived_ledger.append(entry)
+    # Resolve the table an operation refers to when a case bundles both a
+    # snapshot CSV and an SQLite database. Explicit selectors always win;
+    # otherwise use manifest hints, then exact column overlap (never p-values).
+    if explicit and adapter is not None and tables and isinstance(manifest, dict):
+        def _hint_values(obj: Any, key_hint: str = "") -> list[Any]:
+            vals: list[Any] = []
+            if isinstance(obj, str) and obj.strip():
+                vals.append(obj.strip())
+            elif isinstance(obj, dict):
+                for k, v in obj.items():
+                    if k in {"table", "name", "path", "file", "filename", "db", "database", "csv"}:
+                        vals.extend(_hint_values(v, k))
+            elif isinstance(obj, list):
+                for v in obj[:20]:
+                    vals.extend(_hint_values(v, key_hint))
+            return vals
+
+        manifest_hints: list[Any] = []
+        for key in ("dataset", "dataset_id", "data_file", "data_path", "filename", "file", "csv", "db", "database", "sqlite", "table", "table_name"):
+            if key in manifest:
+                manifest_hints.extend(_hint_values(manifest[key], key))
+        for op in ops:
+            if op.get("dataset") is not None or plan_obj.get("dataset") is not None:
+                continue
+            selected = None
+            for h in manifest_hints:
+                selected = _resolve_dataset(tables, h)
+                if selected is None and isinstance(h, str):
+                    selected = _resolve_dataset(tables, Path(h).name)
+                if selected is not None:
+                    break
+            if selected is None and len(tables) > 1:
+                refs: set[str] = set()
+                for k in ("outcome", "group", "x", "y", "target"):
+                    if isinstance(op.get(k), str):
+                        refs.add(op[k])
+                for k in ("columns", "predictors"):
+                    if isinstance(op.get(k), list):
+                        refs.update(str(x) for x in op[k] if isinstance(x, str))
+                scored = []
+                for t in tables:
+                    cols = set(str(c) for c in t.get("columns", []))
+                    hit = len(refs & cols)
+                    is_db = t.get("source", {}).get("format") in {"sqlite", "sqlite_query"}
+                    scored.append((hit, 1 if is_db else 0, t))
+                scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
+                if scored and scored[0][0] > 0 and (len(scored) == 1 or scored[0][:2] > scored[1][:2]):
+                    selected = scored[0][2]
+            if selected is not None:
+                op["dataset"] = selected["dataset_id"]
+    if explicit and isinstance(plan_obj.get("group_order"), dict):
+        for op in ops:
+            go = plan_obj["group_order"]
+            if op.get("group") in go and isinstance(go[op["group"]], list):
+                op["group_order"] = go[op["group"]]
     contract = extract_output_contract(manifest)
     required_fields = contract_field_names(contract)
     cleaning = plan_obj.get("cleaning", {}) if isinstance(plan_obj.get("cleaning", {}), dict) else {}
     dup_policy = str(cleaning.get("duplicate_policy", plan_obj.get("duplicate_policy", "retain")))
     outlier_policy = str(cleaning.get("outlier_policy", "flag_and_retain"))
     log = [f"StatAudit {core.VERSION} | schema {TOOL['schema']}", f"Input: {input_path}", f"Output: {outdir}", f"Mode: {'explicit_plan' if explicit else 'auto_exploratory'}"]
+    if auto_plan_source:
+        log.append(f"Plan source: {auto_plan_source}")
+    if plan_obj.get("plan_adapter_notes"):
+        for note in plan_obj["plan_adapter_notes"]:
+            log.append("Plan adapter note: " + str(note))
+    for entry in derived_ledger:
+        log.append("Derived column: " + json.dumps(json_safe(entry), ensure_ascii=False))
     if manifest_path:
         log.append(f"Manifest: {manifest_path} sha256={sha256_file(manifest_path)}")
     if task_file:
@@ -1792,17 +1906,27 @@ def analyze_pipeline(input_path: Path, outdir: Path, workdir: Path, *, case_arg:
     for ds in datasets_out:
         all_results.extend(ds.get("results", []))
         for r in ds.get("results", []):
+            if r.get("type") == "descriptive_request" or r.get("status") != "ok":
+                continue
+            p = r.get("primary") or {}
+            entry: dict[str, Any] = {"dataset_id": ds["dataset_id"], "id": r["id"], "type": r["type"],
+                                     "status": r.get("status"), "method": p.get("method") or r.get("method"),
+                                     "p_value": p.get("p_value"), "interpretation": r.get("interpretation"),
+                                     "evidence_path": f"$.datasets[dataset_id={ds['dataset_id']}].results[id={r['id']}]"}
             if r.get("type") == "group_comparison":
-                p = r.get("primary") or {}
-                primary_results.append({"dataset_id": ds["dataset_id"], "id": r["id"], "type": r["type"],
-                                        "outcome": r.get("outcome"), "group": r.get("group"), "status": r.get("status"),
-                                        "method": p.get("method"), "p_value": p.get("p_value"), "interpretation": r.get("interpretation"),
-                                        "evidence_path": f"$.datasets[dataset_id={ds['dataset_id']}].results[id={r['id']}]"})
-            elif r.get("type") == "ols_regression" and r.get("status") == "ok":
-                primary_results.append({"dataset_id": ds["dataset_id"], "id": r["id"], "type": r["type"], "status": "ok",
-                                        "method": "Ordinary least squares with conventional t/F inference",
-                                        "p_value": r.get("model", {}).get("overall_F_p"), "interpretation": r.get("interpretation"),
-                                        "evidence_path": f"$.datasets[dataset_id={ds['dataset_id']}].results[id={r['id']}]"})
+                entry.update({"outcome": r.get("outcome"), "group": r.get("group")})
+            elif r.get("type") == "ols_regression":
+                entry.update({"method": "Ordinary least squares with conventional t/F inference",
+                              "p_value": r.get("model", {}).get("overall_F_p"), "target": r.get("target")})
+            elif r.get("type") == "correlation":
+                entry.update({"x": r.get("variable_x"), "y": r.get("variable_y")})
+            elif r.get("type") == "paired_comparison":
+                entry.update({"x": r.get("outcome_1"), "y": r.get("outcome_2")})
+            elif r.get("type") == "categorical_association":
+                entry.update({"x": r.get("variable_x"), "y": r.get("variable_y")})
+            if p.get("effect_sizes"):
+                entry["effect_size"] = p["effect_sizes"][0]
+            primary_results.append(entry)
         for r in ds.get("results", []):
             for w in r.get("warnings", []) if isinstance(r.get("warnings"), list) else []:
                 uncertainty.append(f"{ds['dataset_id']} / {r.get('id')}: {w}")
@@ -1867,17 +1991,44 @@ def analyze_pipeline(input_path: Path, outdir: Path, workdir: Path, *, case_arg:
         "uncertainty": list(dict.fromkeys(uncertainty)), "manual_confirmation": list(dict.fromkeys(uncertainty)),
         "warnings": [n for n in notes] + [e for d in datasets_out for e in d.get("analysis_errors", [])],
         "input_notes": notes, "change_record": change_record, "artifacts": artifacts,
+        "applied_plan": {"source": auto_plan_source or ("explicit_plan_file" if plan_path else "auto_exploratory"),
+                         "analyses": ops, "cleaning": cleaning, "plan_adapter_notes": plan_obj.get("plan_adapter_notes", [])},
+        "derived_columns": derived_ledger,
         "output_contract": {"source_definition": contract, "required_fields": required_fields,
-                            "contract_fill_status": "not_required" if not required_fields else "pending_explicit_mapping",
-                            "instruction": "Preserve every computed value here. When output_contract is present, copy its required fields to the TOP LEVEL of final result.json using finalize --values; do not rename/delete required keys or invent unavailable values."},
+                            "contract_fill_status": "not_required" if not required_fields else "pending_mapping",
+                            "instruction": "Preserve every computed value here. When output_contract is present, its required fields are mapped to TOP LEVEL automatically where a computed value is unambiguous. Review and overwrite any remaining needs_agent_mapping entries using finalize --values; never rename/delete required keys or invent unavailable values."},
     }
     # If a required name already exists as a canonical top-level or primary result field, do not hide that fact.
     already = [n for n in required_fields if n in result]
     result["output_contract"]["already_top_level"] = already
     result["output_contract"]["needs_agent_mapping"] = [n for n in required_fields if n not in result]
-    # Write artifacts. result.json is a canonical evidence document and a starting point for finalize.
+    # Preserve untouched computed evidence, then overlay only conservative,
+    # evidence-backed mappings for common output-contract field names. Unknown
+    # fields remain listed for the invoking Agent rather than being guessed.
+    canonical_evidence = json.loads(json.dumps(json_safe(result), ensure_ascii=False))
+    if adapter is not None and contract and required_fields:
+        status_override = adapter.status_for_contract(result, contract)
+        if status_override:
+            result["status"] = status_override
+        auto_values, unresolved_fields, mapping_basis = adapter.suggest_contract_values(result, contract)
+        for k, v in auto_values.items():
+            if k not in result or result[k] is None:
+                result[k] = v
+        validation = validate_result_object(result, required_fields, str(case_id))
+        result["contract_validation"] = {"checked": True, "valid": validation["valid"],
+                                         "required_fields": required_fields,
+                                         "missing_fields": validation["missing_fields"],
+                                         "null_required_fields": validation["null_fields"],
+                                         "case_id_expected": case_id,
+                                         "auto_mapped_fields": sorted(auto_values),
+                                         "auto_mapping_basis": mapping_basis,
+                                         "needs_agent_mapping": unresolved_fields}
+        result["output_contract"]["auto_mapped_fields"] = sorted(auto_values)
+        result["output_contract"]["needs_agent_mapping"] = unresolved_fields
+        result["output_contract"]["contract_fill_status"] = "auto_mapped_needs_review" if auto_values else "pending_explicit_mapping"
+        log.append(f"Output contract: required={len(required_fields)} auto_mapped={len(auto_values)} unresolved={len(unresolved_fields)}")
+    write_json(outdir / "analysis_evidence.json", canonical_evidence)
     write_json(outdir / "result.json", result)
-    write_json(outdir / "analysis_evidence.json", result)
     (outdir / "report.md").write_text(build_report(result), encoding="utf-8")
     log.append(f"Completed: status={status} datasets={len(datasets_out)} results={len(all_results)} artifacts={len(artifacts)}")
     (outdir / "run.log").write_text("\n".join(log) + "\n", encoding="utf-8")

@@ -22,7 +22,7 @@ StatAudit 是为 **Agentic Science Playground 题目 `challenge-c0e1e220`「统�
 | 配对与关联 | 配对 t/Cohen dz 及区间、Wilcoxon 符号秩与匹配秩二列相关；Pearson/Spearman 相关与区间；卡方、小样本 2×2 Fisher 精确检验、优势比、Cramér V；不同/不明单位无法解释原始差时显式警告 |
 | 探索性 OLS | 原始单位系数、SE/t/p/CI、总体 F、R²/调整 R²、残差 Shapiro–Wilk、Breusch–Pagan、VIF、条件数；拒绝把观察性回归写成因果，不靠逐步 p 值筛变量 |
 | 可读可复核产物 | `result.json` 完整机器证据、带克制解释的 `report.md`、规范化 `cleaned*.csv`、原始值快照、逐行质量 CSV、适用时的 PNG/SVG 描述图、包版本、输入哈希、固定种子及确定性 bootstrap |
-| 契约闭环 | Agent 必须读懂实际 `output_contract` 并把每个真实字段映射到最终 `result.json` 顶层；`finalize` 原子回填、验证 `case_id`、`validate-output` 对缺失字段关闭式失败 |
+| 契约闭环 | 对无歧义的常见 `output_contract` 字段做保守自动映射并记录依据；Agent 复核语义、覆盖任务特有字段；`finalize` 原子回填、验证 `case_id`、`validate-output` 对缺失字段关闭式失败 |
 
 完整入口见 [SKILL.md](SKILL.md)，公式、假设与边界见[方法参考](references/methods.md)。
 
@@ -38,9 +38,9 @@ python3 "$SKILL_DIR/scripts/statlab.py" analyze \
   --seed 20250308 --bootstrap 1500
 ```
 
-不带 `--plan` 的 `analyze` 是**探索性证据筛查**。正式主问题应先读实际题面、字典、设计，再写只含真实列名/操作的 `plan.json`，加 `--plan` 运行。接口模板见 [templates/plan.example.json](templates/plan.example.json)，字段说明与示例见[计划模式](references/plan-schema.md)。
+若实际 `case.json` 带有显式 `analysis_plan`/`analysisPlan`（以及可选 `derive`、`group_order`、`cleaning.duplicate_policy`），`analyze` 会自动编译并执行该计划，`applied_plan.source` 记录来源。若清单未给出计划，不带 `--plan` 的 `analyze` 是**探索性证据筛查**；正式主问题应先读实际题面、字典、设计，再写只含真实列名/操作的 `plan.json`，加 `--plan` 运行。接口模板见 [templates/plan.example.json](templates/plan.example.json)，字段说明与示例见[计划模式](references/plan-schema.md)。
 
-分析完成后，由 Agent 根据题面把所需契约字段真实映射到计算结果，再执行：
+引擎会自动映射常见且无歧义的契约字段（如 `n_rows`、`variables`、`key_findings`、`assumptions`、`outputs`、`cleaned_data`、`report_path`、`p_value`、`effect_size`、`confidence_interval`），依据记在 `contract_validation.auto_mapping_basis`。分析完成后，由 Agent 核对语义，并把任务特有或仍有歧义的字段映射到真实计算值，再执行：
 
 ```bash
 python3 "$SKILL_DIR/scripts/statlab.py" finalize \
@@ -50,7 +50,7 @@ python3 "$SKILL_DIR/scripts/statlab.py" validate-output \
   --input /input/case.json --result /app/output/result.json
 ```
 
-通用引擎不会猜测任意字段名的含义；映射表、字段路径、部分成功/证据不足时的诚实规则见[契约与输出](references/contract-and-outputs.md)。
+无法识别的字段留在 `needs_agent_mapping`，通用引擎不会编造统计量；映射表、字段路径、部分成功/证据不足时的诚实规则见[契约与输出](references/contract-and-outputs.md)。
 
 ## 最小示例与目录
 
@@ -65,6 +65,7 @@ submission/                         # Git 仓库根目录，也是 Skill 提交�
 ├── requirements.txt                # 本地验证依赖与可选包
 ├── scripts/
 │   ├── statlab.py                  # CLI、读取、审计台账、图、报告、契约工具
+│   ├── case_adapter.py             # case.json 计划/派生列编译与保守契约映射
 │   └── statcore.py                 # 推断检验、效应量与区间计算
 ├── references/
 │   ├── methods.md                  # 公式、诊断规则、边界与解释
@@ -80,6 +81,7 @@ submission/                         # Git 仓库根目录，也是 Skill 提交�
 ## 验证事实与边界
 
 - **数值交叉核对**：90/90 项通过；与 SciPy、statsmodels 和闭式公式比较统计量、自由度、p 值、区间、效应量、Tukey、Welch ANOVA、OLS 系数/SE/t/p、VIF、Breusch–Pagan。
+- **清单适配测试**：6/6 项通过；覆盖 `analysis_plan` 别名/嵌套问题单、保守 `derive`（分箱/比值/表达式）、列名大小写与空格解析、显式分组子集与顺序、JSON Schema 必填/可选区分、常见契约字段自动映射与状态枚举，以及未知字段保留待人工映射而不编造。
 - **端到端合成测试**：18 行脏 CSV 的缺失/非法/精确重复/尾部候选审计、默认保留策略、确定性复跑；显式去重 16 行主视图与原始 18 行审计并存；5 个计划操作、SQLite 2 表 + 1 个只读查询 + 1 个故意失败查询的如实记录；纯数值 OLS、内联 JSON、契约回填、错误 case_id 拒绝、常量/过小样本不崩溃且不发明 p 值、无表输入不虚构结果均通过。
 - **规模冒烟**：公开 Iris（150×5）、Wine（178×14，补公开列名）、Concrete（1030×9）工程测试无分析错误；Wine 单文件、默认 1500 次 bootstrap 的 13 个分组分析与 12 张图在本机约 17 秒完成；Concrete 的探索 OLS 成功给出 8 个预测项、R²≈0.6155。它们是工程观察，不是官方得分。
 - **不提供的能力**：生存分析、混合/纵向模型、聚类稳健推断、多重插补、正式等价/非劣效及因果识别等。遇到这类真实需求应说明边界并用正确方法，不能用内置标准检验冒充；也不负责实验设计、样本量估算或论文写作。

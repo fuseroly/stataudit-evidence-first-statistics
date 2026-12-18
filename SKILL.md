@@ -32,7 +32,7 @@ PY=python3
 
 ## Fast path: run the evidence engine
 
-First run the auto screen on the actual input. It profiles every table, computes numeric/categorical descriptives, audits quality, screens each categorical grouping variable against each numeric outcome, computes numeric correlations with multiplicity adjustments, fits an exploratory OLS only when a target-like name is present, and generates descriptive figures.
+First run the evidence engine on the actual input. If the runtime `case.json` carries an explicit `analysis_plan` (also accepted as `analysisPlan` / `plan.questions`), the engine automatically compiles it into a confirmatory plan: `group_compare` / `group_comparison`, `correlation`, `paired`, `ols`, `categorical_association`, and `descriptive` are recognized; common explicit test names (for example `welch_anova`, `kruskal`, `mann_whitney`, `pearson`, `paired_t`) are preserved as requested methods. A `derive` block in the manifest is applied and audited before analysis (numeric binning with edge labels, numerator/denominator ratios, or safe arithmetic expressions); `group_order` controls categorical display order and `cleaning.duplicate_policy` is honored. `result.json.applied_plan.source` records what was used. With no explicit plan, the same command runs the disclosed auto exploratory screen: it profiles every table, computes numeric/categorical descriptives, audits quality, screens each categorical grouping variable against each numeric outcome, computes numeric correlations with multiplicity adjustments, fits an exploratory OLS only when a target-like name is present, and generates descriptive figures.
 
 ```bash
 "$PY" "$SKILL_DIR/scripts/statlab.py" analyze \
@@ -50,7 +50,7 @@ If `/input/case.json` does not exist, omit `--case`. The command writes:
 - `/app/output/figures/*.png` and `*.svg` when plotting is available — descriptive figures only.
 - `/app/output/run.log` — settings, input hashes and completed actions.
 
-Read the JSON summary printed to stdout, then **actually open** `result.json` and `report.md`. In `result.json`, dataset-level evidence is under `datasets[*]`; primary found effects are under `primary_results`; inferential objects are in both `datasets[*].results` and top-level `results`.
+Read the JSON summary printed to stdout, then **actually open** `result.json` and `report.md`. In `result.json`, dataset-level evidence is under `datasets[*]`; primary found effects are under `primary_results`; inferential objects are in both `datasets[*].results` and top-level `results`. `derived_columns` records every bin/ratio/expression applied. When an `output_contract` is present, common unambiguous required names (for example `n_rows`, `variables`, `key_findings`, `assumptions`, `outputs`, `cleaned_data`, `report_path`, `p_value`, `effect_size`, `confidence_interval`) are also mapped to the top level automatically and listed in `contract_validation.auto_mapped_fields`; `contract_validation.valid` and `output_contract.needs_agent_mapping` say what still needs review.
 
 ### Interpret the schema before believing the screen
 
@@ -100,7 +100,7 @@ For legacy convenience, a group operation may instead use `type` equal to an exp
 
 The canonical engine cannot know what arbitrary `output_contract` field names mean. The runtime requires final `/app/output/result.json` to include **every original `output_contract` field at top level plus `case_id`**, with honest status, sources, uncertainty and change records. Do the following after the analysis is complete (auto or plan):
 
-1. Re-read `/input/case.json`'s actual `output_contract` and any schema in `/input/task.md`. `result.json` records `output_contract.required_fields` and `needs_agent_mapping`.
+1. Re-read `/input/case.json`'s actual `output_contract` and any schema in `/input/task.md`. `result.json` records `output_contract.required_fields`, `contract_validation` and `needs_agent_mapping`. If `contract_validation.valid` is already `true` and the auto-mapped meanings match the task, no extra overlay is required; otherwise continue below. Treat `auto:` mappings as a reviewed starting point, not as permission to leave a semantically wrong value in place.
 2. Compute the real requested values from the governing evidence object(s). Do not confuse units: a mean difference uses original units; standardized effect uses its symbol; a multi-group omnibus p is not a pairwise adjusted p. If the task asks for tables, include arrays/objects; cleaned data/report/figure paths should point to files that actually exist under `/app/output`.
 3. Write only a JSON object of field→value mappings to `/app/work/contract_values.json`. You may use a small Python script to pull values from `result.json`; never hand-type a statistic. For example, mapping a hypothetical contract with `primary_p_value` and `cleaned_rows` uses the actual primary result's `primary.p_value` and the dataset's `rows_in_primary_view`. Put human-readable conclusions in clearly text contract fields without adding claims absent from evidence.
 4. Merge and validate atomically:

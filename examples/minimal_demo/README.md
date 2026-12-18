@@ -25,7 +25,7 @@ python3 "$SKILL_DIR/scripts/statlab.py" analyze \
   --work /tmp/stataudit_demo_work --bootstrap 1500 --seed 20250308 --no-figures
 ```
 
-Then in that synthetic run only, the Agent reads `result.json`, chooses the actual `group_comparison` for `response_time_ms` by `group`, and maps the four illustrative contract values. Mapping is an explicit Agent step and is not auto-applied by the analyzer because real contracts differ. `expected_illustrative/contract_values.json` records the computed overlay used for this example. After mapping, call `finalize` and `validate-output`; the bundled `expected_illustrative/result.json` already shows that completed example state.
+Then in that synthetic run only, the Agent reads `result.json` and reviews the conservative automatic mappings for `primary_p_value`, `mean_difference_ci`, and `interpretation` (recorded in `contract_validation.auto_mapped_fields`). The task-specific `hedges_g` remains in `needs_agent_mapping`, so the Agent locates the named `g` entry in `primary.effect_sizes` and supplies it, together with the reviewed values, in `expected_illustrative/contract_values.json`. After `finalize` and `validate-output`, the four illustrative fields are at top level and validated. The bundled `expected_illustrative/result.json` shows that completed example state. This is a synthetic interface demonstration, not evidence that every arbitrary contract name can be auto-mapped.
 
 ## What the illustrative output shows
 

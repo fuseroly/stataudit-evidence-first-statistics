@@ -2,6 +2,8 @@
 
 A plan selects datasets and real columns. It contains no rows, no answers and no hard-coded statistics. Unknown keys are ignored (except documented ones); unknown `type` produces a visible failed operation, not a silent skip. Missing required column/key yields an `insufficient_evidence` or failed operation rather than invented numbers.
 
+When `/input/case.json` itself contains `analysis_plan` (or `analysisPlan` / `plan.questions`), StatAudit compiles that manifest plan automatically with `scripts/case_adapter.py`; no separate plan file is then needed. The adapter accepts `group_compare`/`group_comparison`, `correlation`, `paired`, `ols`, `categorical_association` and `descriptive`, infers a missing type only from explicit `outcome+group` or `x+y` fields, preserves explicitly named tests and optional `groups` subsets, and records notes in `applied_plan.plan_adapter_notes`. It also applies a manifest `derive` block (right-closed numeric bins with labels, numerator/denominator ratios, or safe arithmetic expressions) before schema inference; every derived column appears in `result.json.derived_columns`. Column references are resolved case/punctuation-insensitively to actual columns, but ambiguous names remain unresolved and fail visibly.
+
 ## Top-level
 
 | Key | Type | Default | Meaning |

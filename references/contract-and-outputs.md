@@ -2,7 +2,9 @@
 
 ## Runtime responsibility split
 
-StatAudit computes and stores evidence. The invoking Agent reads the actual task and maps task-specific contract names. This split prevents a generic statistics script from guessing what a benchmark or scientist means by fields such as `conclusion`, `cleaned_dataset` or `test_result`.
+StatAudit computes and stores evidence. For common unambiguous contract keys it also performs a conservative first-pass mapping from the computed evidence; the invoking Agent reviews those meanings and maps task-specific names. This split speeds routine contract completion while preventing a generic statistics script from guessing what a benchmark or scientist means by fields such as `conclusion`, `cleaned_dataset` or `test_result`.
+
+Automatic mappings are listed in `contract_validation.auto_mapped_fields` with their source alias in `contract_validation.auto_mapping_basis`. Unknown or ambiguous keys are never filled with a placeholder: they remain in `output_contract.needs_agent_mapping` (and `contract_validation.missing_fields` until finalized). A mapping such as `confidence_interval` refers to the first primary estimate's interval; if the task asks for a different contrast or effect, override it explicitly with `finalize --values`.
 
 Final `/app/output/result.json` top-level must include:
 
