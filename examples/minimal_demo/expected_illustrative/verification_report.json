@@ -1,0 +1,102 @@
+{
+  "schema_version": "stataudit.verification/v1",
+  "checked_invariants": 16,
+  "passed": 16,
+  "failed": 0,
+  "all_core_invariants_passed": true,
+  "scope": "Internal consistency, numeric domain/order, row accounting and source immutability. External independent statistical references and official grading are separate; see repository development tests.",
+  "checks": [
+    {
+      "name": "valid_json_roundtrip",
+      "passed": true,
+      "detail": "result object is JSON-safe; no non-finite numeric values"
+    },
+    {
+      "name": "no_nonfinite_numbers",
+      "passed": true,
+      "detail": []
+    },
+    {
+      "name": "case_id_present",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "honest_status",
+      "passed": true,
+      "detail": "ok"
+    },
+    {
+      "name": "ds_example_study_d161728f: cleaned row count",
+      "passed": true,
+      "detail": {
+        "cleaned_csv_rows": 18,
+        "declared": 18
+      }
+    },
+    {
+      "name": "ds_example_study_d161728f: raw snapshot row count",
+      "passed": true,
+      "detail": {
+        "snapshot_rows": 18,
+        "audit": 18
+      }
+    },
+    {
+      "name": "ds_example_study_d161728f: source hash unchanged",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "group__response_time_ms__by__group: p in [0,1]",
+      "passed": true,
+      "detail": 0.00043515138088151946
+    },
+    {
+      "name": "group__response_time_ms__by__group: positive finite df where applicable",
+      "passed": true,
+      "detail": 16
+    },
+    {
+      "name": "group__response_time_ms__by__group: CI endpoints ordered and finite",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "group__response_time_ms__by__group: group n sums to n_used",
+      "passed": true,
+      "detail": {
+        "sum_groups": 18,
+        "n_used": 18
+      }
+    },
+    {
+      "name": "group__baseline_score__by__group: p in [0,1]",
+      "passed": true,
+      "detail": 0.12858259881935089
+    },
+    {
+      "name": "group__baseline_score__by__group: positive finite df where applicable",
+      "passed": true,
+      "detail": 16
+    },
+    {
+      "name": "group__baseline_score__by__group: CI endpoints ordered and finite",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "group__baseline_score__by__group: group n sums to n_used",
+      "passed": true,
+      "detail": {
+        "sum_groups": 18,
+        "n_used": 18
+      }
+    },
+    {
+      "name": "auto_ols__response_time_ms: HC3 intervals finite and ordered",
+      "passed": true,
+      "detail": null
+    }
+  ]
+}

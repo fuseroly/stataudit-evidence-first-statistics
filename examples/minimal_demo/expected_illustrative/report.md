@@ -1,6 +1,6 @@
 # StatAudit evidence report — example-synthetic-not-official-001
 
-**Tool:** StatAudit 1.0.0
+**Tool:** StatAudit 1.1.0
 **Status:** `ok`
 **Analysis mode:** `auto_exploratory`
 **Alpha:** 0.05 | **Bootstrap resamples:** 1500 | **Seed:** 20250308
@@ -109,13 +109,17 @@ Unit: **not specified**. Rows in analysis view: 18; valid n used: **18**. Exclus
 
 Complete n=18; R²=0.7904, adjusted R²=0.7773, overall F(1,16)=60.33, p=8.114e-07; residual SE=4.915.
 
-| Term | Estimate (target units per predictor unit) | SE | t | p | 95% CI | BH q (slopes) |
-|---|---:|---:|---:|---:|---|---:|
-| intercept | -29.0467 | 27.02 | -1.075 | 0.298261 | 95% CI [-86.3198, 28.2263] | undefined |
-| baseline_score | 4.12622 | 0.5312 | 7.767 | 8.114e-07 | 95% CI [3.00008, 5.25236] | 8.114e-07 |
+| Term | Estimate | Classical SE | Classical p | Classical 95% CI | HC3 SE | HC3 p | HC3 95% CI |
+|---|---:|---:|---:|---|---:|---:|---|
+| intercept | -29.0467 | 27.02 | 0.298261 | 95% CI [-86.3198, 28.2263] | 27.57 | 0.307811 | 95% CI [-87.502, 29.4086] |
+| baseline_score | 4.12622 | 0.5312 | 8.114e-07 | 95% CI [3.00008, 5.25236] | 0.5455 | 1.139e-06 | 95% CI [2.96972, 5.28272] |
 
-Residual Shapiro-Wilk p=0.212858; Breusch-Pagan p=0.522078; max VIF=1.
+Estimate is in target units per one-unit increase of the named predictor (conditional on the other listed predictors). Classical SE/t/CI/p fields remain the conventional OLS output; HC3 is the leverage-corrected robust alternative for the same estimate and is preferred when homoscedasticity is rejected.
 
+Residual Shapiro-Wilk p=0.212858; Breusch-Pagan p=0.522078; max VIF=1; Durbin-Watson=0.6031; max Cook's D=0.2901 (1 above 4/n).
+
+- 1 observation(s) exceed Cook's D > 4/n; inspect them as influence candidates, do not automatically delete.
+- Sensitivity (exclude_influence_candidates_cooks_d_gt_4_over_n): removed 1 influence candidate row(s); n=17; adjusted R²=0.8163; overall p=4.106e-07. Primary model unchanged.
 
 **Interpretation:** OLS on 18 complete rows explains R^2=0.7904 (adjusted R^2=0.7773); overall F p=8.114e-07. Each slope is the adjusted mean difference in the target per one-unit increase in that predictor, holding the other listed predictors fixed, with a conventional OLS confidence interval. This is observational conditional association, not a causal effect. Review VIF, residual plots, influence diagnostics and missingness before substantive interpretation.
 
@@ -129,6 +133,7 @@ All pairs are in `result.json`; the table shows up to 15 with the smallest BH q-
 
 ## Limitations and items requiring human confirmation
 
+- ds_example_study_d161728f / auto_ols__response_time_ms: 1 observation(s) exceed Cook's D > 4/n; inspect them as influence candidates, do not automatically delete.
 - ds_example_study_d161728f: one or more numeric column units are not specified in supplied metadata; no unit was guessed.
 - Independence of observations and validity of any pairing cannot be proven from the table; confirm the study design and data provenance.
 - Conventional effect-size magnitude labels are heuristics, not thresholds for real-world importance.
@@ -141,4 +146,4 @@ All pairs are in `result.json`; the table shows up to 15 with the smallest BH q-
 ## Reproducibility
 
 - Re-run the same command with `--seed 20250308 --bootstrap 1500` on the same unmodified input. Exact tests are deterministic; bootstrap intervals use fixed seeds and stratified resampling. Environment and package versions are recorded in `result.json` under `environment`.
-- Evidence artifacts: `result.json` (machine-readable values), `cleaned*.csv` (canonicalized view; original rows in raw snapshots), `audit/row_quality_*.csv` (row flags), `run.log` (execution record).
+- Evidence artifacts: `result.json` (machine-readable values), `tests.json` (inference objects), `desc_stats.csv` (descriptive table), `method_choice.md` (method rationale), `interpretation.md`/`report.md`, `traceability_index.json` (finding-to-source chain), `cleaned*.csv`, raw snapshots, row flags, `evidence/code/` (executed-code copies), `verification_report.json` (internal invariants), `manifest.json` (artifact SHA-256), and `run.log`.

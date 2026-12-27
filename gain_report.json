@@ -1,0 +1,151 @@
+{
+  "schema_version": "stataudit.gain-report/v1",
+  "provenance": "Repository-local programmatic ablation on synthetic data; NOT an official score, NOT a run of the base Agent/Skill platform comparison, and not hidden-case evidence.",
+  "same_inputs_and_question": true,
+  "observations": {
+    "dirty_study_rows": 18,
+    "ols_rows": 120
+  },
+  "conditions": [
+    {
+      "name": "naive_programmatic_baseline",
+      "description": "Scipy default ANOVA / textbook classical OLS with silent numeric coercion; no audit or uncertainty workflow",
+      "raw_outputs": [
+        "evidence/gain/baseline_dirty_raw.json",
+        "evidence/gain/baseline_ols_raw.json"
+      ],
+      "elapsed_seconds_dirty": 1.1564
+    },
+    {
+      "name": "stataudit_v1.1.0",
+      "description": "One generic Skill call with auto manifest discovery and evidence pack",
+      "raw_outputs": [
+        "evidence/gain/skill_dirty_raw.json",
+        "evidence/gain/skill_ols_raw.json"
+      ],
+      "elapsed_seconds_dirty": 4.2676
+    }
+  ],
+  "dirty_inference_comparison": {
+    "baseline": {
+      "method": "SciPy f_oneway on silently parsed outcome",
+      "n_used": 16,
+      "F": 0.47837375654313774,
+      "p": 0.6302811920228735
+    },
+    "skill": {
+      "method": "Kruskal-Wallis rank-sum test (tie corrected)",
+      "n_used": 16,
+      "statistic": 7.154867256637174,
+      "df": 2,
+      "p": 0.027947329534777337,
+      "effect_sizes": [
+        {
+          "name": "Rank epsilon squared",
+          "symbol": "epsilon^2_R",
+          "estimate": 0.47699115044247825,
+          "direction": null,
+          "ci": {
+            "level": 0.95,
+            "low": 0.2709198813056382,
+            "high": 0.916813974416661,
+            "method": "stratified percentile bootstrap (300 finite resamples, seed=20250310)"
+          },
+          "magnitude_heuristic": "large"
+        },
+        {
+          "name": "Adjusted rank epsilon squared",
+          "symbol": "epsilon^2_adj",
+          "estimate": 0.39652825051055185,
+          "direction": null,
+          "ci": null,
+          "magnitude_heuristic": "large"
+        }
+      ]
+    }
+  },
+  "evidence_coverage": [
+    {
+      "item": "reports_missing_count",
+      "naive_baseline": false,
+      "stataudit": true
+    },
+    {
+      "item": "reports_invalid_numeric_text",
+      "naive_baseline": false,
+      "stataudit": true
+    },
+    {
+      "item": "flags_exact_duplicates",
+      "naive_baseline": false,
+      "stataudit": true
+    },
+    {
+      "item": "flags_distribution_tail_candidates",
+      "naive_baseline": false,
+      "stataudit": true
+    },
+    {
+      "item": "runs_normality_diagnostics",
+      "naive_baseline": false,
+      "stataudit": true
+    },
+    {
+      "item": "runs_variance_diagnostic",
+      "naive_baseline": false,
+      "stataudit": true
+    },
+    {
+      "item": "matches_primary_to_diagnostic_gate",
+      "naive_baseline": false,
+      "stataudit": true
+    },
+    {
+      "item": "reports_effect_and_CI",
+      "naive_baseline": false,
+      "stataudit": true
+    },
+    {
+      "item": "preserves_raw_snapshot_and_hash",
+      "naive_baseline": false,
+      "stataudit": true
+    },
+    {
+      "item": "reports_cleaning_policy_sensitivity",
+      "naive_baseline": false,
+      "stataudit": true
+    },
+    {
+      "item": "binds_finding_to_source_trace",
+      "naive_baseline": false,
+      "stataudit": true
+    },
+    {
+      "item": "runs_internal_numeric_invariant_audit",
+      "naive_baseline": false,
+      "stataudit": true
+    }
+  ],
+  "coverage_totals": {
+    "naive_baseline": 0,
+    "stataudit": 12,
+    "items": 12
+  },
+  "ols_robustness_comparison": {
+    "naive_classical_fields_only": true,
+    "stataudit_classical_plus_hc3": true,
+    "breusch_pagan_p": 0.0006309224210724862,
+    "hc3_preferred_when_heteroscedastic": true,
+    "stataudit_cooks_candidates": 12,
+    "stataudit_durbin_watson": 1.9277694662437967
+  },
+  "efficiency_honesty": {
+    "numeric_speed_gain_claimed": false,
+    "note": "Measured baseline was faster on tiny synthetic input; value is fewer omitted audit/diagnostic/reporting steps and automatic evidence generation, not lower compute latency. Timings are single local observations and vary."
+  },
+  "limitations": [
+    "Baseline is a transparent programmatic shortcut, not empirical raw output from the base DeepSeek Harness Agent.",
+    "Platform-generated baseline/Skill comparisons and official scores are authoritative; this local ablation does not predict them.",
+    "Both runs use synthetic observations generated/hard-coded in this repository; no official hidden input or gold answer is present."
+  ]
+}

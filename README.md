@@ -14,14 +14,15 @@ A number from a statistical package is not yet a defensible scientific result. M
 
 | Area | What is delivered |
 |---|---|
-| Transparent ingest | CSV/TSV/text tables with delimiter/encoding detection, JSON/JSONL and inline rows, SQLite tables/views, one read-only `SELECT`/`WITH` query from a manifest or `.sql`; headerless numeric `.data` files receive honest generic names; every source has provenance |
+| Transparent ingest | CSV/TSV/text tables with delimiter/encoding detection, JSON/JSONL and inline rows, SQLite tables/views, one read-only `SELECT`/`WITH` query from a manifest or `.sql`, standalone `output_contract*.json/.md/.txt`; supplied Markdown/JSON/CSV/YAML dictionary units; headerless numeric `.data` receives honest generic names; every source has provenance |
 | Quality ledger | Per-column missing vs invalid numeric counts and row IDs; exact full-row duplicate groups; Tukey 1.5/3 IQR fences and MAD-based modified-z tail candidates; units only from supplied metadata; **flag first, never silently delete or zero-fill** |
 | Describe | n/sum, mean, sample SD, SEM, Student-t CI for the mean, linear type-7 quartiles, median, extrema, IQR, adjusted skewness/excess kurtosis, MAD, CV; categorical frequencies |
 | Two-group inference | Diagnostic-driven Student pooled t, Welch unequal-variance t, or Mann–Whitney; raw mean-difference intervals, Cohen d/Hedges g with intervals, rank-biserial correlation, Hodges–Lehmann shift, probability of superiority |
 | Multi-group inference | Classical one-way ANOVA (η², ω² with within-group bootstrap intervals), Welch ANOVA, Kruskal–Wallis; Tukey HSD, Games–Howell or tie-corrected Dunn with Holm as appropriate; sensitivity results retained; auto-screen multiplicity families reported |
 | Paired and association | Paired t / Cohen dz and its interval, Wilcoxon signed-rank with matched rank-biserial; Pearson/Spearman correlation with CI; chi-square, small-cell Fisher exact for 2×2, odds ratio and Cramér V; explicit warning when units prevent meaningful raw differences |
-| Adjusted linear model | Exploratory numeric OLS with coefficient estimates/SE/t/p/CI, overall F, R²/adj R², residual Shapiro–Wilk, Breusch–Pagan, VIF and condition number; no causal overclaim or p-value variable selection |
-| Reproducible outputs | Machine-readable `result.json` with full evidence, guarded `report.md`, canonical `cleaned*.csv`, raw-value snapshots, row-level quality CSV, optional PNG/SVG descriptive figures, input SHA-256 and package versions, fixed seed and deterministic bootstrap |
+| Adjusted linear model | Exploratory numeric OLS with classical estimates/SE/t/p/CI **and HC3 robust SE/t/p/CI**, overall F, R²/adj R², residual Shapiro–Wilk, Breusch–Pagan, VIF, condition number, Durbin–Watson, leverage and Cook's D row IDs; no causal overclaim or p-value variable selection |
+| Cleaning-policy sensitivity | Original primaries remain intact while same-method refits show results after excluding later exact duplicates or outcome-specific Tukey tail candidates; OLS also reports an influence-candidate-excluded sensitivity when applicable |
+| Reproducible outputs | Machine-readable `result.json` with full evidence, guarded `report.md`/`interpretation.md`, `tests.json`, `desc_stats.csv`, `method_choice.md`, finding→raw-source `traceability_index.json`, internal `verification_report.json`, artifact-hash `manifest.json`, executed-code copies, canonical `cleaned*.csv`, raw snapshots, row-quality CSV, deterministic PNG/SVG figures and catalog; input SHA-256, package versions, fixed seed |
 | Contract discipline | Conservative automatic mapping of unambiguous common `output_contract` names, explicit Agent review/override for task-specific meanings, atomic `finalize`, mandatory `case_id` match and `validate-output` fail-closed check |
 
 See [SKILL.md](SKILL.md) for the operational playbook and [references/methods.md](references/methods.md) for formulas, assumptions and limits.
@@ -65,6 +66,8 @@ submission/                         # Git repository root and Skill submission r
 ├── SUBMISSION.md                   # Chinese submission narrative: good task / work / effect
 ├── GITHUB_URL.txt                  # public repository link for the competition form
 ├── README.md / README.zh-CN.md     # English / Chinese project documentation
+├── CHANGELOG.md / LIMITS.md       # versioned improvements and responsible-use boundaries
+├── gain_report.json                 # local synthetic ablation, clearly not official score
 ├── requirements.txt                # validated dependency versions and optional packages
 ├── scripts/
 │   ├── statlab.py                  # CLI, readers, audit ledger, plots, report, contract tools
@@ -76,6 +79,8 @@ submission/                         # Git repository root and Skill submission r
 │   ├── plan-schema.md              # explicit analysis-plan interface
 │   └── troubleshooting.md          # failure handling and recovery
 ├── templates/                      # clearly marked interface-only plan and overlay examples
+├── benchmark/compare_baseline.py   # regenerates the ablation and raw synthetic outputs
+├── evidence/gain/                  # actual baseline and Skill raw-output excerpts
 └── examples/minimal_demo/          # synthetic input + illustrative output, never official results
 ```
 
@@ -83,10 +88,13 @@ Developer validation scripts, public-data smoke runs and generated runtime artif
 
 ## Verification and known boundaries
 
-- **Numerical checks:** 90/90 passed against SciPy/statsmodels/closed-form references (test, df, p, intervals, effect sizes, Tukey, Welch ANOVA, OLS inference, VIF, Breusch–Pagan).
+- **Numerical checks:** **113/113** passed against SciPy/statsmodels/closed-form references (test, df, p, intervals, effect sizes, Tukey, Welch ANOVA, classical OLS, HC3 sandwich SE/t/t-reference p/CI, Cook's distance, leverage, Durbin–Watson, VIF, Breusch–Pagan).
 - **Manifest adapter checks:** 6/6 passed for `analysis_plan` aliases/nested questions, conservative `derive` (bin/ratio/expression), case/space-insensitive column resolution, explicit subset/group order, JSON-Schema required-vs-optional handling, contract auto-mapping/status enum, and leaving an unknown field unresolved rather than fabricating it.
 - **End-to-end synthetic checks:** dirty CSV audit/determinism, explicit dedup ledger, five planned operations, SQLite tables + read-only query + failed-query logging, numeric OLS, inline JSON, contract round-trip/wrong-case rejection, degenerate inputs and missing-table honesty all passed.
 - **Scale smoke:** public-shape Iris/Wine/Concrete runs completed without analysis errors; Wine 178×14 with default bootstrap produced 13 group analyses and 12 figures in about 17 seconds on the local machine. These are engineering observations, not official scores.
+- **Continued v1.1 validation:** round-two suite passed 7/7 scenario groups. It covers primary-preserving duplicate/tail sensitivity, byte-deterministic auxiliary evidence and SVG/manifest hashes, heteroscedastic OLS robust inference, real Markdown dictionary units on SQLite input, strict automatic routing on three public-UCI reconstruction fixtures, extended contract mapping, and standalone contract discovery. New developer tests live outside the Skill submission folder.
+- **v1.1 default workload:** with bootstrap 1500 and figures enabled, the three public-UCI-shaped reconstruction fixtures completed in 5.67 s (Iris), 4.29 s (Wine), and 4.86 s (Concrete), total 14.83 s on the local run. Each returned `status=ok`, 3/3 planned findings, valid auto-completed contract, all listed artifacts present, and 17–18/18 internal checks. Single-run timing varies.
+- **Local ablation:** [gain_report.json](gain_report.json) compares a labelled naive programmatic baseline and actual StatAudit output on the same synthetic inputs. The eager evidence checklist was 0/12 vs 12/12; the baseline was faster, and no latency gain is claimed. This is neither a base-Agent run nor official scoring; raw outputs are in `evidence/gain/` and regenerated by [benchmark/compare_baseline.py](benchmark/compare_baseline.py).
 - **Not provided:** inferential procedures for complex designs (survival, longitudinal/mixed, clustered, multiple imputation, formal equivalence/non-inferiority, causal identification). StatAudit states these boundaries rather than mislabelling a generic test. It does not design experiments, estimate sample size or write papers.
 - **Official result recorded, not inferred:** the Playground evaluator ran the submitted bundle. Its aggregate score is stored below; detailed per-case hidden outputs, component sub-scores and baseline superiority numbers are not returned to or claimed by this repository.
 

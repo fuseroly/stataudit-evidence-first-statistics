@@ -1,0 +1,155 @@
+{
+  "role": "actual_StatAudit_v1.1.0",
+  "status": "ok",
+  "model": {
+    "r_squared": 0.32788474024179215,
+    "adjusted_r_squared": 0.3163955905023357,
+    "overall_F": 28.538642778390813,
+    "df_model": 2,
+    "df_residual": 117,
+    "overall_F_p": 8.043771267139454e-11,
+    "residual_standard_error": 1.9232072165656628,
+    "AIC_not_reported": "Not used for model selection in this confirmatory workflow."
+  },
+  "diagnostics": {
+    "residual_normality": {
+      "n": 120,
+      "skewness_sample": 0.5862484295604802,
+      "excess_kurtosis_sample": 1.486595043087708,
+      "test": "Shapiro-Wilk",
+      "statistic": 0.9551089285454308,
+      "p_value": 0.0005224276074855409,
+      "alpha": 0.05,
+      "status": "reject_normality"
+    },
+    "breusch_pagan": {
+      "LM": 14.736655297967879,
+      "df": 2,
+      "p_value": 0.0006309224210724862
+    },
+    "vif": {
+      "dose": 1.000111161904893,
+      "baseline": 1.0001111619048932
+    },
+    "condition_number_standardized_predictors": 1.012598468166228,
+    "durbin_watson": 1.9277694662437967,
+    "leverage": {
+      "threshold_2p_over_n": 0.05,
+      "max": 0.10903206032612246,
+      "n_above_threshold": 7,
+      "row_ids_first50": [
+        "r00004",
+        "r00011",
+        "r00014",
+        "r00019",
+        "r00053",
+        "r00082",
+        "r00084"
+      ]
+    },
+    "cooks_distance": {
+      "threshold_4_over_n": 0.03333333333333333,
+      "max": 0.4245411526181541,
+      "n_above_threshold": 12,
+      "row_ids_first50": [
+        "r00006",
+        "r00011",
+        "r00014",
+        "r00019",
+        "r00021",
+        "r00040",
+        "r00042",
+        "r00063",
+        "r00081",
+        "r00084",
+        "r00110",
+        "r00117"
+      ],
+      "handling": "Influence candidates are flagged and retained; they are not proof of error."
+    }
+  },
+  "coefficients": [
+    {
+      "term": "intercept",
+      "estimate": 2.4021448737660767,
+      "std_error": 0.17610287901930669,
+      "t_statistic": 13.640576957874279,
+      "df": 117,
+      "p_value": 6.160128198613445e-26,
+      "ci": {
+        "level": 0.95,
+        "low": 2.053382349891057,
+        "high": 2.7509073976410963,
+        "method": "OLS t interval"
+      },
+      "hc3": {
+        "std_error": 0.1867297515716754,
+        "t_statistic": 12.864285704594984,
+        "df": 117,
+        "p_value": 3.8521027135370415e-24,
+        "ci": {
+          "level": 0.95,
+          "low": 2.032336385663204,
+          "high": 2.7719533618689494,
+          "method": "HC3 sandwich t interval (leverage-corrected)"
+        }
+      }
+    },
+    {
+      "term": "dose",
+      "estimate": 1.126619378209823,
+      "std_error": 0.18163275359298517,
+      "t_statistic": 6.20273246935642,
+      "df": 117,
+      "p_value": 8.641722558494262e-09,
+      "ci": {
+        "level": 0.95,
+        "low": 0.7669052275143414,
+        "high": 1.4863335289053046,
+        "method": "OLS t interval"
+      },
+      "hc3": {
+        "std_error": 0.301030640790833,
+        "t_statistic": 3.742540544212039,
+        "df": 117,
+        "p_value": 0.0002838970297762861,
+        "ci": {
+          "level": 0.95,
+          "low": 0.5304439685254919,
+          "high": 1.7227947878941543,
+          "method": "HC3 sandwich t interval (leverage-corrected)"
+        }
+      },
+      "q_value_bh_slopes": 1.7283445116988524e-08,
+      "q_value_bh_slopes_hc3": 0.0002838970297762861
+    },
+    {
+      "term": "baseline",
+      "estimate": -0.7703684347200861,
+      "std_error": 0.1813684911287587,
+      "t_statistic": -4.2475318062451075,
+      "df": 117,
+      "p_value": 4.359471997682521e-05,
+      "ci": {
+        "level": 0.95,
+        "low": -1.1295592274528683,
+        "high": -0.41117764198730394,
+        "method": "OLS t interval"
+      },
+      "hc3": {
+        "std_error": 0.16811834177092363,
+        "t_statistic": -4.582298555917132,
+        "df": 117,
+        "p_value": 1.1581981720949032e-05,
+        "ci": {
+          "level": 0.95,
+          "low": -1.1033180009749475,
+          "high": -0.4374188684652248,
+          "method": "HC3 sandwich t interval (leverage-corrected)"
+        }
+      },
+      "q_value_bh_slopes": 4.359471997682521e-05,
+      "q_value_bh_slopes_hc3": 2.3163963441898064e-05
+    }
+  ]
+}

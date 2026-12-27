@@ -4,7 +4,7 @@
 
 StatAudit computes and stores evidence. For common unambiguous contract keys it also performs a conservative first-pass mapping from the computed evidence; the invoking Agent reviews those meanings and maps task-specific names. This split speeds routine contract completion while preventing a generic statistics script from guessing what a benchmark or scientist means by fields such as `conclusion`, `cleaned_dataset` or `test_result`.
 
-Automatic mappings are listed in `contract_validation.auto_mapped_fields` with their source alias in `contract_validation.auto_mapping_basis`. Unknown or ambiguous keys are never filled with a placeholder: they remain in `output_contract.needs_agent_mapping` (and `contract_validation.missing_fields` until finalized). A mapping such as `confidence_interval` refers to the first primary estimate's interval; if the task asks for a different contrast or effect, override it explicitly with `finalize --values`.
+Automatic mappings are listed in `contract_validation.auto_mapped_fields` with their source alias in `contract_validation.auto_mapping_basis`. Common shapes include `outputs`, `n_rows`, `variables`, `key_findings`, `assumptions`, `uncertainties`, `schema_declared`, `table_selection`, `failures`, `tests`/`desc_stats`, and `method_choice`. Unknown or ambiguous keys are never filled with a placeholder: they remain in `output_contract.needs_agent_mapping` (and `contract_validation.missing_fields` until finalized). A mapping such as `confidence_interval` refers to the first primary estimate's interval; if the task asks for a different contrast or effect, override it explicitly with `finalize --values`. The engine prefers `output_contract` embedded in the manifest and otherwise discovers an explicit standalone `output_contract*.json/.md/.txt` in the input directory.
 
 Final `/app/output/result.json` top-level must include:
 
@@ -23,6 +23,7 @@ Key paths (stable in schema `stataudit.result/v1`):
 |---|---|
 | `tool`, `schema_version`, `case_id`, `status`, `status_reasons` | Identity/completion. `ok` means computation completed, not all assumptions passed |
 | `analysis_mode`, `settings`, `environment` | `auto_exploratory`/`explicit_plan`, alpha, CI level, seed, resamples, duplicate/outlier policy, Python/package versions |
+| `unit_metadata_sources` | Which supplied dictionaries/tables actually contributed units; values never guessed from magnitude |
 | `sources` | Manifest/task hashes and each dataset source path/relative path/format/SHA-256; SQLite includes table name; read-only SQL includes exact query |
 | `datasets[]` | One analyzed table or query result per entry |
 | `datasets[].dataset_id`, `label`, `source` | Stable input identity used by plan `dataset` selector |
@@ -32,14 +33,16 @@ Key paths (stable in schema `stataudit.result/v1`):
 | `datasets[].rows_in_primary_view` | Rows after global/per-dataset duplicate policy only; analysis-specific valid n is separate |
 | `datasets[].descriptive.numeric[]` | Per-column n, mean, SD, SEM, quantiles, extrema, skew, kurtosis, MAD, CV, mean CI |
 | `datasets[].descriptive.categorical[]` | Non-missing frequencies and percentages |
-| `datasets[].results[]` | Inference objects for that dataset |
+| `datasets[].results[]` | Inference objects for that dataset, including `trace`, `sensitivity`, optional `sensitivity_analyses`, and OLS `hc3` |
 | `datasets[].correlations[]`, `regression`, `analysis_errors`, `figures` | Auto screen details or plan outputs and failures |
 | `datasets[].artifacts` | Cleaned table, raw snapshot, row-quality CSV and figure paths relative to output root |
 | `results[]` | Same inference objects as dataset results, flattened for convenient access |
-| `primary_results[]` | Short index of group comparisons and successful OLS fits with method/p/interpretation and JSON evidence pointer |
+| `primary_results[]` | Short index of successful inferential results with method/p/interpretation and JSON evidence pointer |
 | `descriptive_statistics`, `inferential_results` | Convenience views of computed evidence; canonical values remain in `datasets` |
 | `uncertainty`, `manual_confirmation`, `warnings`, `input_notes` | Missingness/outlier/unit/design limitations, parser/SQL error records, analysis exceptions |
-| `change_record[]`, `artifacts[]` | Ordered actions and all claimed output paths |
+| `change_record[]`, `artifacts[]` | Ordered actions and all claimed output paths, including auxiliary standard evidence files |
+| `traceability_index`, `traceability_protocol` | Finding→raw-source SHA/table/columns/units/n→method→test/effect/CI→sensitivity→report references |
+| `table_selection`, `failures`, `unit_metadata_sources` | Resolved data views, honest incomplete-analysis/input records, dictionary provenance |
 | `output_contract` | Original definition (when found), required field names, mapping status, already-present vs needs-mapping keys |
 
 All paths in `artifacts` are relative to the output directory. `analysis_evidence.json` is written before overlay and remains available as the pre-contract canonical record; after `finalize`, `result.json` preserves all original canonical keys plus overlay fields and `contract_validation`.
@@ -54,7 +57,7 @@ All paths in `artifacts` are relative to the output directory. `analysis_evidenc
 - Decision: `method_selection.requested`, `primary_short`, `reason`.
 - `primary`: `method`, `method_short`, `statistic_name`, `statistic`, `df` (scalar or `[num,den]`; Welch denominator can be fractional), `p_value`, `estimates[]`, `effect_sizes[]`. For ANOVA, sums of squares/mean squares also present; Welch has `df_num`, `df_den`, `lambda`. Insufficient result has `status:"insufficient_evidence"`, `reason`, no fabricated primary.
 - Estimate/effect entries: `name`, `symbol`, `estimate`, `direction`, `ci` with `level`, `low`, `high`, `method`; effects add `magnitude_heuristic`. `mean_difference` always first listed group minus second. Multi-group raw effects have no single pairwise direction. `eta_squared`, `omega_squared`, `epsilon^2_R` etc are omnibus variance indices.
-- `sensitivity[]`: alternative methods with their own `method`, `method_short`, statistic/df/p and estimates/effects. Never silently replace primary with sensitivity.
+- `sensitivity[]`: alternative methods with their own `method`, `method_short`, statistic/df/p and estimates/effects. Never silently replace primary with sensitivity. `sensitivity_analyses[]` separately gives same-method refits after excluding retained exact duplicates or outcome-specific Tukey tail candidates: `analysis`, `rationale`, `rows_removed`, removed row IDs and compact `result` (status/method/statistic/df/p/n/effects/estimates). Missing/failed sensitivity is labelled, not hidden.
 - `posthoc`: `method`, `alpha`, `comparisons[]`; each has `group_1/group_2`, `test`, `statistic`, `df` where available, `estimate`, optional `ci`, `p_value_raw`, `p_value_adjusted`, `adjustment`, `effect_size`. Tukey/Games-Howell `p_value_raw` is null because the reported p is already studentized-range adjusted. Welch-Holm/Dunn have both.
 - `multiple_testing` (auto group screens): `family`, `n_tests_in_family`, `p_holm`, `q_bh`, `note`. Auto family is all outcomes for that dataset/grouping. Plan confirmatory result has no auto family unless you compute one externally and record it.
 - `interpretation`: machine-composed guarded English summary; you may translate/rephrase for the task but must preserve numerical/directional/uncertainty substance. `plot_suggestion`: chart guidance.
@@ -69,7 +72,7 @@ All paths in `artifacts` are relative to the output directory. `analysis_evidenc
 
 ### `ols_regression`
 
-`target`, `predictors`, `n_complete`, `excluded_rows_by_column`, `coefficients[]` (`term`, estimate, std_error, t_statistic, df, p_value, ci, BH q for slopes), `model` (`r_squared`, `adjusted_r_squared`, `overall_F`, dfs, `overall_F_p`, residual SE), `diagnostics` (Shapiro residual, Breusch–Pagan LM/p, VIF, condition number), `warnings`, `interpretation`. Slopes are adjusted observational associations in target units per one predictor unit.
+`target`, `predictors`, `n_complete`, `excluded_rows_by_column`, `coefficients[]` (`term`, estimate, std_error, t_statistic, df, p_value, ci, BH q for slopes, plus `hc3` with its own SE/t/p/CI and `q_value_bh_slopes_hc3`), `model` (`r_squared`, `adjusted_r_squared`, `overall_F`, dfs, `overall_F_p`, residual SE), `diagnostics` (Shapiro residual, Breusch–Pagan LM/p, VIF, condition number, Durbin–Watson, leverage, Cook's D with row IDs), optional influence-candidate `sensitivity_analyses`, `inference_note`, `warnings`, `interpretation`. Classical fields remain OLS; HC3 is the robust alternative for the same slope/interval estimates and is preferred when Breusch–Pagan rejects homoscedasticity. Slopes are adjusted observational associations in target units per one predictor unit.
 
 ### `categorical_association`
 
@@ -95,6 +98,10 @@ All paths in `artifacts` are relative to the output directory. `analysis_evidenc
 | `interpretation`, `answer_summary` | `chosen["interpretation"]` or a faithful task-language synthesis with actual numbers |
 | `cleaned_data`, `cleaned_table` | Relative artifact path `dataset["artifacts"]["cleaned_table"]` or inline records if contract demands inline |
 | `figure`, `plot` | Existing relative path from `dataset["artifacts"]["figures"]`, verifying it fits the asked chart type |
+| `schema_declared` | `{dataset_id, source, declared_types, inferred_schema, note}`: actual schema roles/units/SQLite declared types |
+| `table_selection` | Canonical top-level selection record covering dataset IDs, source and rows; confirm task-relevant one |
+| `failures` | Canonical list of incomplete analysis objects and input/query notes; empty means none recorded at analysis time |
+| `tests`, `desc_stats`, `method_choice` | Computed inference list, descriptive-statistics evidence, or path `method_choice.md` depending on key, with all files emitted |
 | `limitations`, `uncertainty` | Relevant items from top-level `uncertainty` and chosen result; do not claim none remain |
 
 4. If contract wants a single scalar but your chosen primary is omnibus F/H with no direction, do not assign a pairwise effect to that scalar under a different name. Read task wording; if it wants a specific contrast, run that contrast/multiplicity family explicitly. If a contract field demands a prediction not computed, derive only from real fitted objects when valid; otherwise keep it honest partial and state why.
@@ -113,3 +120,17 @@ All paths in `artifacts` are relative to the output directory. `analysis_evidenc
 ```
 
 The zeros are interface placeholders, not results. In a real run compute values directly from evidence. `finalize` refuses only a wrong `case_id`; missing required names or (for `ok`) null required fields cause a nonzero validation exit. For honest partial results, missing supporting data may map to null/[] with the limitation in the narrative field/`uncertainty`, and `validate-output` reports `valid: true` only if keys/provenance are structurally complete while status honestly stays partial. Never relabel partial as ok to pass validation.
+
+## Auxiliary evidence files emitted on every analyze run
+
+| File | Content / use |
+|---|---|
+| `tests.json` | Concrete inference objects (planned or auto), settings and traceability protocol |
+| `desc_stats.csv` | One tidy row per numeric variable with n/mean/SD/CI/quantiles/shape/unit plus categorical n summaries |
+| `method_choice.md` | Per-finding selected method, rule/reason, statistic, effect, sensitivity, warnings and raw trace |
+| `interpretation.md` | Same generated readable report as `report.md`; edit only with computed evidence to back changes |
+| `traceability_index.json` | Machine-readable finding-to-source index and protocol description |
+| `verification_report.json` | Internal invariant checks: finite JSON, p/df/CI domains, group n sum, cleaned/raw row accounting, source hash unchanged, HC3 validity |
+| `manifest.json` | SHA-256 and bytes for result and evidence artifacts plus source hashes/environment; excludes itself to avoid recursion; refreshed for result after `finalize` |
+| `evidence/code/*.py` | Exact executed copies of `statlab.py`, `statcore.py`, `case_adapter.py` for code-level review |
+| `figures/index.json` | PNG/SVG paths, purpose, selection rationale and interpretation cautions for generated charts |
