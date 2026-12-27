@@ -665,12 +665,18 @@ def _clean_result_estimate(r: Optional[dict]) -> Optional[dict]:
 
 def _artifact_map(result: dict) -> dict[str, Any]:
     outputs: dict[str, Any] = {}
-    for name in ("result", "report", "cleaned_data", "analysis_evidence", "run_log"):
-        pass
     outputs["result"] = "result.json"
     outputs["report"] = "report.md"
     outputs["analysis_evidence"] = "analysis_evidence.json"
     outputs["run_log"] = "run.log"
+    for key, filename in {
+        "desc_stats": "desc_stats.csv", "tests": "tests.json",
+        "interpretation": "interpretation.md", "method_choice": "method_choice.md",
+        "manifest": "manifest.json", "verification": "verification_report.json",
+        "traceability": "traceability_index.json",
+    }.items():
+        outputs[key] = filename
+        outputs[filename] = filename
     ds = (result.get("datasets") or [{}])[0]
     art = ds.get("artifacts") or {}
     if art.get("cleaned_table"):
@@ -697,6 +703,7 @@ def _key_findings(result: dict) -> list[dict]:
         p = r.get("primary") or {}
         eff = _clean_result_effect(r)
         est = _clean_result_estimate(r)
+        conclusion = r.get("interpretation") or r.get("reason")
         item = {
             "id": r.get("id"), "dataset_id": r.get("dataset_id"), "type": r.get("type"),
             "status": r.get("status"), "method": p.get("method") or r.get("method"),
@@ -704,8 +711,11 @@ def _key_findings(result: dict) -> list[dict]:
             "df": p.get("df"), "p_value": p.get("p_value"),
             "effect_size": eff, "estimate": est,
             "n": (r.get("n_used") if "n_used" in r else r.get("n_pairs") if "n_pairs" in r else r.get("n_complete")),
-            "interpretation": r.get("interpretation") or r.get("reason"),
+            "interpretation": conclusion, "conclusion": conclusion,
+            "notes": r.get("warnings") or [],
         }
+        if r.get("trace"):
+            item["trace"] = r.get("trace")
         if r.get("type") == "group_comparison":
             item.update({"outcome": r.get("outcome"), "group": r.get("group"), "unit": r.get("unit")})
         elif r.get("type") == "correlation":
@@ -731,8 +741,9 @@ def _assumptions_bundle(result: dict) -> list[dict]:
 _ALIASES: dict[str, tuple[str, ...]] = {
     "summary": ("summary", "answer", "answer_summary", "main_result", "result_summary", "main_result_summary", "conclusion", "conclusions", "executive_summary", "overview", "结论", "摘要", "总结", "结果摘要"),
     "report": ("report", "report_path", "report_file", "report_markdown", "report_md", "报告", "报告路径"),
+    "method_choice": ("method_choice", "method_choice_path", "method_choice_file", "methods_file", "方法选择", "方法选择说明"),
     "cleaned_data": ("cleaned_data", "cleaned_table", "cleaned_dataset", "cleaned_data_path", "cleaned_dataset_path", "cleaned_file", "cleaned_csv", "清洗数据", "清洗表"),
-    "descriptive_statistics": ("descriptive", "descriptives", "descriptive_statistics", "descriptive_stats", "descriptive_table", "descriptive_summary", "summary_statistics", "描述统计", "统计描述"),
+    "descriptive_statistics": ("descriptive", "descriptives", "descriptive_statistics", "descriptive_stats", "descriptive_table", "descriptive_summary", "summary_statistics", "desc_stats", "desc_stats_csv", "描述统计", "统计描述"),
     "inferential_results": ("inferential", "inferential_statistics", "inferential_results", "test_results", "statistical_results", "statistical_analysis", "statistical_tests", "hypothesis_tests", "hypothesis_test", "hypothesis_test_results", "results", "tests", "推断统计", "假设检验", "检验结果"),
     "key_findings": ("key_findings", "findings", "main_findings", "main_results", "principal_results", "主要结果", "主要发现", "关键发现"),
     "assumptions": ("assumptions", "assumption_checks", "diagnostics", "assumption_diagnostics", "statistical_assumptions", "假设", "统计假设", "假设检验结果"),
@@ -740,6 +751,9 @@ _ALIASES: dict[str, tuple[str, ...]] = {
     "n_rows": ("n_rows", "nrow", "row_count", "rows", "sample_rows", "n_records", "n_observations", "n_samples", "样本量", "样本数", "行数"),
     "cleaned_rows": ("cleaned_rows", "rows_in_primary_view", "n_clean_rows", "n_analyzed_rows", "analytic_n_rows", "清洗后行数", "有效行数"),
     "variables": ("variables", "columns", "fields", "variable_list", "field_list", "schema", "data_dictionary", "变量", "字段", "字段列表", "变量列表"),
+    "schema_declared": ("schema_declared", "declared_schema", "schema_evidence", "声明模式"),
+    "table_selection": ("table_selection", "selected_table", "table_choice", "table_evidence", "选表依据", "数据表选择"),
+    "failures": ("failures", "analysis_failures", "failed_analyses", "error_records", "errors", "失败记录"),
     "data_quality": ("data_quality", "data_quality_report", "quality_report", "quality", "audit", "cleaning_report", "数据质量", "质量检查"),
     "missing_values": ("missing_values", "missingness", "missing_summary", "missing_values_report", "missing", "缺失值", "缺失情况"),
     "outliers": ("outliers", "outlier_candidates", "outlier_summary", "outlier_analysis", "异常值"),
@@ -884,6 +898,8 @@ def suggest_contract_values(result: dict, contract: Any) -> tuple[dict[str, Any]
             value = summary_text; found = True
         elif alias == "report":
             value = "report.md"; found = True
+        elif alias == "method_choice":
+            value = "method_choice.md"; found = True
         elif alias == "cleaned_data":
             value = outputs.get("cleaned_data") or "cleaned.csv"; found = True
         elif alias == "descriptive_statistics":
@@ -905,6 +921,29 @@ def suggest_contract_values(result: dict, contract: Any) -> tuple[dict[str, Any]
             value = ds.get("rows_in_primary_view"); found = value is not None
         elif alias == "variables":
             value = schema; found = True
+        elif alias == "schema_declared":
+            value = {"dataset_id": ds.get("dataset_id"), "source": ds.get("source"),
+                     "declared_types": (ds.get("source") or {}).get("sqlite_declared_types"),
+                     "inferred_schema": schema,
+                     "note": "Roles/units are inferred from actual values and supplied metadata; SQLite declared types are retained separately when present."}
+            found = True
+        elif alias == "table_selection":
+            value = result.get("table_selection") or {
+                "selected_dataset_id": ds.get("dataset_id"), "source": ds.get("source"),
+                "reason": ("explicit plan selector" if result.get("analysis_mode") == "explicit_plan" else "only table" if len(result.get("datasets") or []) == 1 else "first discovered table; Agent must verify"),
+                "candidate_dataset_ids": [d.get("dataset_id") for d in result.get("datasets") or []],
+                "rows": audit.get("n_rows"),
+            }
+            found = True
+        elif alias == "failures":
+            value = result.get("failures")
+            if value is None:
+                value = [{"id": r.get("id"), "dataset_id": r.get("dataset_id"), "type": r.get("type"),
+                          "status": r.get("status"), "reason": r.get("reason") or r.get("error")}
+                         for r in result.get("results", []) or []
+                         if isinstance(r, dict) and r.get("status") not in {"ok", None}]
+                value.extend(result.get("analysis_errors") or [])
+            found = True
         elif alias == "data_quality":
             value = audit; found = True
         elif alias == "missing_values":

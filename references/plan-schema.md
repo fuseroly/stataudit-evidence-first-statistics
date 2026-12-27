@@ -67,7 +67,7 @@ Run only operations that answer the task; this skeleton intentionally spans ever
 
 ## Selection and reporting notes
 
-- Auto method uses distribution/scale diagnostics and never p-values. Explicit method is allowed when the task prescribes it, but still read `assumptions` and `sensitivity`; report assumption failures.
+- Auto method uses the declared distribution/scale diagnostic gate (normality rejection in a small group n<30 or extreme skew → rank method; otherwise variance gate chooses classical/Welch parametric) and never selects by effect-test p-values. Explicit method is allowed when the task prescribes it, but still read `assumptions` and `sensitivity`; report assumption failures. Cleaning-policy sensitivity refits appear separately in `sensitivity_analyses` and never replace the primary.
 - Confirmatory multiple comparisons: choose the family from the protocol. Built-in post-hoc family is attached to primary omnibus. For several pre-specified primary outcomes or custom contrasts, record/adjust that family explicitly in the Agent's synthesis using standard Holm/BH formulas, or run an appropriate model; do not call auto screening confirmatory.
 - If several independent tables are present and only some matter, set `dataset` on each operation. Unselected tables still get audit/descriptive evidence but no planned inference.
 - If a plan operation requests a nonexistent column or unsupported type, it is recorded in `analysis_errors` and the overall status becomes `partial`; fix the plan from actual inventory and rerun, do not ignore a failed primary.

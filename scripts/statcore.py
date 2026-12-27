@@ -20,7 +20,7 @@ from typing import Any, Callable, Iterable, Optional, Sequence
 import numpy as np
 from scipy import optimize, stats
 
-VERSION = "1.0.0"
+VERSION = "1.2.0"
 DEFAULT_SEED = 20250308
 DEFAULT_B = 1500
 
@@ -502,8 +502,7 @@ def two_group_inference(
         len(g) < 30 and d.get("p_value") is not None and d["p_value"] < alpha
         for g, d in ((x, norm1), (y, norm2))
     )
-    large_skew = skew_max > 1.5
-    nonnormal_material = small_nonnormal or large_skew
+    nonnormal_material = small_nonnormal or skew_max > 1.5
     if requested != "auto":
         if requested not in {"student_t", "welch_t", "mann_whitney"}:
             return {"status": "insufficient_evidence", "reason": f"Unknown two-group method: {requested}"}
@@ -511,7 +510,7 @@ def two_group_inference(
         reason = "Method explicitly requested in the analysis plan."
     elif nonnormal_material:
         primary_short = "mann_whitney"
-        reason = "Normality was rejected in a small group or skewness exceeded 1.5; rank-based test selected before looking at p-values."
+        reason = "Normality was rejected in a small group (n<30) or |skewness|>1.5; Mann-Whitney rank test selected before looking at p-values."
     elif float(np.var(x)) == 0 and float(np.var(y)) == 0:
         primary_short = "zero_variance"
         reason = "Both groups are constant; no non-degenerate sampling distribution is available."
@@ -658,7 +657,7 @@ def two_group_inference(
             "normality": {"group_1": norm1, "group_2": norm2},
             "variance_homogeneity": var_diag,
             "independence": "Not testable from the table; requires the study design/provenance. Do not assume independent observations for paired, repeated, clustered or longitudinal data.",
-            "policy": "Auto: materially non-normal small group or |skew|>1.5 -> Mann-Whitney; otherwise Levene p<alpha -> Welch, else Student. Alpha decisions are prespecified and are not selected by optimizing significance.",
+            "policy": "Auto: a normality rejection in a small group (n<30), or |skew|>1.5 in either group -> Mann-Whitney; otherwise Levene median p<alpha -> Welch, else Student. Large-sample normal theory is used only when the stated sample-size/skew condition holds; effect-test p-values never choose the method. Parametric/rank alternatives are retained as sensitivity; explicit methods take precedence.",
         },
         "method_selection": {"requested": requested, "primary_short": primary_short, "reason": reason},
         "sensitivity": [tests[s] | {"method_short": s} for s in ordered_short if s in tests and s != primary_short],
@@ -870,7 +869,7 @@ def multi_group_inference(
         reason = "All groups are constant; no non-degenerate omnibus sampling distribution is available."
     elif nonnormal_material:
         short = "kruskal"
-        reason = "Normality was rejected in a small group or skewness exceeded 1.5; Kruskal-Wallis rank test selected before looking at p-values."
+        reason = "Normality was rejected in a small group (n<30) or max |skewness|>1.5; Kruskal-Wallis rank test selected before looking at p-values."
     elif var_diag.get("levene_median", {}).get("p_value") is not None and var_diag["levene_median"]["p_value"] < alpha:
         short = "welch_anova"
         reason = "Levene-Brown-Forsythe rejected equal variances; Welch ANOVA selected."
@@ -963,7 +962,7 @@ def multi_group_inference(
             "normality": normals,
             "variance_homogeneity": var_diag,
             "independence": "Not testable from the table; requires the study design/provenance. Independent groups are assumed for this test, not established by it.",
-            "policy": "Auto: any small group materially non-normal or max |skew|>1.5 -> Kruskal-Wallis; otherwise Levene median p<alpha -> Welch ANOVA, else classical ANOVA. Pairwise method is fixed by the omnibus choice and adjusted for multiplicity.",
+            "policy": "Auto: a normality rejection in a small group (n<30), or max |skew|>1.5 -> Kruskal-Wallis; otherwise Levene median p<alpha -> Welch ANOVA, else classical ANOVA. Pairwise method is fixed by the omnibus choice and adjusted for multiplicity; effect-test p-values never choose the method. Parametric/rank alternatives remain as sensitivity.",
         },
         "method_selection": {"requested": requested, "primary_short": short, "reason": reason},
         "posthoc": {"method": posthoc_name, "alpha": alpha, "comparisons": posthoc},
@@ -997,13 +996,13 @@ def paired_inference(
         reason = "All paired differences are zero; the sampling distribution under a non-degenerate continuous model is unavailable."
     elif norm.get("p_value") is not None and norm["p_value"] < alpha and (n < 30 or skew > 1.5):
         short = "wilcoxon"
-        reason = "Paired differences were materially non-normal under the sample-size/skew rule; Wilcoxon signed-rank selected."
+        reason = "Paired differences were non-normal in a small sample (n<30) or had |skewness|>1.5; Wilcoxon signed-rank selected before examining effect-test p-values."
     elif skew > 1.5:
         short = "wilcoxon"
         reason = "Difference skewness exceeded 1.5; Wilcoxon signed-rank selected."
     else:
         short = "paired_t"
-        reason = "Difference distribution was not materially non-normal under the sample-size/skew rule; paired t selected."
+        reason = "The paired-difference normality diagnostic was not rejected at alpha and skew was not extreme; paired t selected, with Wilcoxon signed-rank as sensitivity."
     tests: dict[str, dict] = {}
     mean_d, sd_d = float(np.mean(diff)), float(np.std(diff, ddof=1))
     if sd_d > 0:
@@ -1123,9 +1122,9 @@ def correlation_inference(
             return {"status": "insufficient_evidence", "reason": f"Unknown correlation method: {requested}"}
         short, reason = requested, "Method explicitly requested in the analysis plan."
     elif material_nonnormal:
-        short, reason = "spearman", "Material non-normality or skew >1.5 favors the rank correlation."
+        short, reason = "spearman", "Material non-normality (small-sample rejection or |skewness|>1.5) favors the rank correlation; Pearson is retained as sensitivity."
     else:
-        short, reason = "pearson", "No material non-normality was detected under the sample-size/skew rule; Pearson linear correlation selected, with Spearman as sensitivity."
+        short, reason = "pearson", "No material non-normality was detected under the declared sample-size/skew rule; Pearson linear correlation selected, with Spearman as sensitivity."
     if short == "spearman":
         # Pairs must move together under resampling, so bootstrap paired rows rather than independent groups.
         rng = np.random.default_rng(seed)
@@ -1168,7 +1167,7 @@ def correlation_inference(
         "assumptions": {"normality_diagnostics": {"x": n1, "y": n2},
                         "linearity_and_monotonicity": "Not established by a correlation coefficient alone; inspect the paired scatterplot and influential points.",
                         "independence": "Pairwise complete observations are treated as independent rows only if the design supports it.",
-                        "policy": "Auto selects Pearson when material non-normality is absent and otherwise Spearman; both coefficients are always disclosed."},
+                        "policy": "Auto selects Pearson when material non-normality is absent under the declared sample-size/skew rule and otherwise Spearman; both coefficients and tests are always disclosed. Large-sample normal theory is not chosen by effect-test p-values."},
     }
 
 
@@ -1267,7 +1266,9 @@ def _ols_fit(y: np.ndarray, X: np.ndarray) -> Optional[dict]:
     df_resid = n - p
     sigma2 = rss / df_resid
     try:
-        cov = sigma2 * np.linalg.pinv(X.T @ X)
+        xtx_inv = np.linalg.pinv(X.T @ X)
+        cov = sigma2 * xtx_inv
+        hat = np.einsum("ij,jk,ik->i", X, xtx_inv, X)
     except Exception:
         return None
     se = np.sqrt(np.maximum(0, np.diag(cov)))
@@ -1281,7 +1282,7 @@ def _ols_fit(y: np.ndarray, X: np.ndarray) -> Optional[dict]:
     fp = float(stats.f.sf(F, p - 1, df_resid)) if F is not None else None
     return {"beta": beta, "resid": resid, "rss": rss, "df_resid": df_resid, "se": se,
             "t": tvals, "p": pvals, "r2": r2, "adj_r2": adj, "F": F, "F_p": fp,
-            "tss": tss, "cov": cov, "sigma2": sigma2}
+            "tss": tss, "cov": cov, "sigma2": sigma2, "xtx_inv": xtx_inv, "hat": hat}
 
 
 def ols_regression(
@@ -1303,6 +1304,7 @@ def ols_regression(
         exclusion[c] = int(len(mask) - mask.sum())
         valid &= mask
         arrays[c] = np.asarray([float(v) if v is not None else np.nan for v in a], dtype=float)
+    valid_row_ids = [r["_row_id"] for r, ok in zip(table["rows"], valid) if ok]
     n = int(valid.sum())
     p_total = len(predictors) + 1
     if n <= p_total + 1:
@@ -1318,6 +1320,22 @@ def ols_regression(
     if fit is None:
         return {"status": "insufficient_evidence", "reason": "Design matrix is rank deficient or residual degrees of freedom are nonpositive."}
     names = ["intercept"] + predictors
+    resid = np.asarray(fit["resid"], dtype=float)
+    # Heteroscedasticity-consistent HC3 covariance (leverage-corrected sandwich).
+    # The classical OLS covariance remains in each coefficient's existing fields;
+    # HC3 is reported alongside it and is preferred for inference when the
+    # Breusch-Pagan diagnostic indicates heteroscedasticity.
+    h = np.asarray(fit["hat"], dtype=float)
+    one_minus_h = 1.0 - h
+    hc3_available = bool(fit["sigma2"] > 0 and np.all(one_minus_h > 1e-10))
+    cov_hc3 = None
+    if hc3_available:
+        scaled_resid = resid / one_minus_h
+        meat = (X * (scaled_resid ** 2)[:, None]).T @ X
+        cov_hc3 = fit["xtx_inv"] @ meat @ fit["xtx_inv"]
+        se_hc3 = np.sqrt(np.maximum(0.0, np.diag(cov_hc3)))
+    else:
+        se_hc3 = np.full(len(names), np.nan)
     coefs: list[dict] = []
     for i, name in enumerate(names):
         ci = None
@@ -1325,15 +1343,34 @@ def ols_regression(
             crit = float(stats.t.ppf(1 - alpha / 2, fit["df_resid"]))
             ci = {"level": 1 - alpha, "low": float(fit["beta"][i] - crit * fit["se"][i]),
                   "high": float(fit["beta"][i] + crit * fit["se"][i]), "method": "OLS t interval"}
+        hc3: Optional[dict] = None
+        if hc3_available and math.isfinite(float(se_hc3[i])) and se_hc3[i] > 0:
+            crit_h = float(stats.t.ppf(1 - alpha / 2, fit["df_resid"]))
+            t_h = float(fit["beta"][i] / se_hc3[i])
+            hc3 = {"std_error": finite_number(se_hc3[i]), "t_statistic": finite_number(t_h),
+                   "df": fit["df_resid"], "p_value": finite_number(2 * stats.t.sf(abs(t_h), fit["df_resid"])),
+                   "ci": {"level": 1 - alpha, "low": finite_number(fit["beta"][i] - crit_h * se_hc3[i]),
+                          "high": finite_number(fit["beta"][i] + crit_h * se_hc3[i]),
+                          "method": "HC3 sandwich t interval (leverage-corrected)"}}
         coefs.append({"term": name, "estimate": finite_number(fit["beta"][i]), "std_error": finite_number(fit["se"][i]),
                       "t_statistic": finite_number(fit["t"][i]), "df": fit["df_resid"],
-                      "p_value": finite_number(fit["p"][i]), "ci": ci})
+                      "p_value": finite_number(fit["p"][i]), "ci": ci, "hc3": hc3})
     slope_adj = bh_adjust([c["p_value"] for c in coefs[1:]])
     for c, q in zip(coefs[1:], slope_adj):
         c["q_value_bh_slopes"] = q
+    slope_adj_hc3 = bh_adjust([c["hc3"]["p_value"] if c.get("hc3") else None for c in coefs[1:]])
+    for c, q in zip(coefs[1:], slope_adj_hc3):
+        c["q_value_bh_slopes_hc3"] = q
     # Residual diagnostics.
-    resid = np.asarray(fit["resid"], dtype=float)
     res_norm = normality_diagnostic(resid, alpha)
+    # Influence / serial-error diagnostics. Leverage thresholds are screening
+    # conventions, not automatic deletion rules.
+    leverage_threshold = 2.0 * p_total / n
+    denom_h = np.maximum(1e-15, 1.0 - h)
+    cook = (resid ** 2 / (p_total * fit["sigma2"]) * h / (denom_h ** 2)) if fit["sigma2"] > 0 else np.zeros(n)
+    high_cook = np.flatnonzero(cook > 4.0 / n)
+    high_leverage = np.flatnonzero(h > leverage_threshold)
+    dw = float(np.sum(np.diff(resid) ** 2) / fit["rss"]) if fit["rss"] > 0 else None
     # Breusch-Pagan auxiliary regression of squared residuals on original design.
     bp = _ols_fit(resid ** 2, X)
     bp_lm = float(n * bp["r2"]) if bp is not None and bp["r2"] is not None else None
@@ -1355,7 +1392,9 @@ def ols_regression(
     if cond > 30:
         warnings_out.append(f"Condition number of standardized predictors is {cond:.2f} (>30).")
     if bp_p is not None and bp_p < alpha:
-        warnings_out.append("Breusch-Pagan test suggests heteroscedasticity; conventional OLS standard errors may be misleading.")
+        warnings_out.append("Breusch-Pagan test suggests heteroscedasticity; conventional OLS standard errors may be misleading. Prefer the reported HC3 coefficient intervals/tests for inference.")
+    if len(high_cook):
+        warnings_out.append(f"{len(high_cook)} observation(s) exceed Cook's D > 4/n; inspect them as influence candidates, do not automatically delete.")
     if res_norm.get("p_value") is not None and res_norm["p_value"] < alpha:
         warnings_out.append("Residual normality was rejected; interval coverage and small-sample tests may be inaccurate.")
     residual_se = math.sqrt(float(fit["sigma2"])) if fit["sigma2"] >= 0 else None
@@ -1368,7 +1407,18 @@ def ols_regression(
                   "AIC_not_reported": "Not used for model selection in this confirmatory workflow."},
         "diagnostics": {"residual_normality": res_norm,
                         "breusch_pagan": {"LM": finite_number(bp_lm), "df": len(predictors), "p_value": finite_number(bp_p)},
-                        "vif": vif, "condition_number_standardized_predictors": finite_number(cond)},
+                        "vif": vif, "condition_number_standardized_predictors": finite_number(cond),
+                        "durbin_watson": finite_number(dw),
+                        "leverage": {"threshold_2p_over_n": finite_number(leverage_threshold),
+                                     "max": finite_number(float(np.max(h))) if len(h) else None,
+                                     "n_above_threshold": int(len(high_leverage)),
+                                     "row_ids_first50": [valid_row_ids[i] for i in high_leverage[:50]]},
+                        "cooks_distance": {"threshold_4_over_n": finite_number(4.0 / n),
+                                           "max": finite_number(float(np.max(cook))) if len(cook) else None,
+                                           "n_above_threshold": int(len(high_cook)),
+                                           "row_ids_first50": [valid_row_ids[i] for i in high_cook[:50]],
+                                           "handling": "Influence candidates are flagged and retained; they are not proof of error."}},
+        "inference_note": "Coefficient standard errors/p/CI in std_error, t_statistic, p_value and ci are classical OLS. The hc3 object gives leverage-corrected heteroscedasticity-consistent inference for the same estimate; it is preferred when Breusch-Pagan rejects homoscedasticity. Neither approach repairs omitted variables, dependence, or non-linearity.",
         "warnings": warnings_out,
         "interpretation_caution": "Observational linear association, not a causal effect. Coefficients are adjusted for the other listed predictors. Measurement units are the original column units; an intercept may be outside the observed predictor range and need not be meaningful. Do not drop predictors solely to improve R-squared.",
     }

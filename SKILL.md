@@ -43,8 +43,10 @@ First run the evidence engine on the actual input. If the runtime `case.json` ca
 
 If `/input/case.json` does not exist, omit `--case`. The command writes:
 
-- `/app/output/result.json` — canonical machine-readable values and all evidence; `/app/output/analysis_evidence.json` is an untouched copy of this computed evidence.
+- `/app/output/result.json` — canonical machine-readable values and all evidence; `/app/output/analysis_evidence.json` is an untouched copy of this computed evidence before conservative contract mapping.
 - `/app/output/report.md` — human-readable tables and guarded interpretations.
+- `/app/output/tests.json`, `desc_stats.csv`, `method_choice.md`, `interpretation.md` — focused inference objects, descriptive table, method rationale, and readable report.
+- `/app/output/traceability_index.json`, `verification_report.json`, `manifest.json`, `evidence/code/*.py` — finding→source references, internal numeric/row-accounting/hash checks, artifact SHA-256 manifest, and executed-code copies.
 - `/app/output/cleaned_<dataset_id>.csv` and `/app/output/cleaned.csv` — canonicalized primary-view values (numeric strings normalized, missing blank); original values remain in `evidence/raw_snapshot_*.csv` and the unmodified source.
 - `/app/output/audit/row_quality_<dataset_id>.csv` — row-level missing/invalid/duplicate/outlier flags.
 - `/app/output/figures/*.png` and `*.svg` when plotting is available — descriptive figures only.
@@ -56,9 +58,11 @@ Read the JSON summary printed to stdout, then **actually open** `result.json` an
 
 - `status: ok` means the engine completed; it does not mean every assumption passed or every result is confirmatory.
 - `analysis_mode: auto_exploratory` is a broad screen. Its `multiple_testing` annotations state the family. Use it to orient, then write a plan for the task's actual primary questions.
-- Every group result contains `unit`, `group` summaries with n, `n_used`, `n_excluded`, `assumptions`, `method_selection.primary_short` and `reason`, `primary`, `sensitivity`, optional `posthoc`, and `multiple_testing`.
+- Every group result contains `unit`, `group` summaries with n, `n_used`, `n_excluded`, `assumptions`, `method_selection.primary_short` and `reason`, `primary`, `sensitivity`, optional `posthoc`, `multiple_testing`, and (when applicable) `sensitivity_analyses`. The latter are same-method refits after alternative defensible cleaning views (excluding later exact duplicates if retained, or outcome-specific Tukey tail candidates); primary results never change. Units come from supplied manifest/dictionary metadata, including Markdown Unit/单位 tables, with `result.json.unit_metadata_sources` recording dictionary provenance.
 - `primary.estimates` contains raw-unit estimates with CIs (for example mean difference, Hodges–Lehmann shift). `primary.effect_sizes` contains named dimensionless effects, each with `estimate`, `direction`, optional `ci`, and a heuristic magnitude label. Treat heuristic labels as conventional, not domain thresholds.
 - `audit` holds missing counts/IDs, invalid numeric text, exact-duplicate groups, and Tukey/modified-z tail candidates. `cleaning_ledger` explicitly records any deletion; an empty ledger means rows were retained. `rows_in_primary_view` is the row count after only the declared global policy; each analysis still excludes its own invalid/missing outcome values and reports that n.
+- **Automatic routing is assumption-aware:** a normality rejection in a small group/variable/paired difference (n<30) or extreme skew routes to the rank-based procedure before effect-test p-values are examined; otherwise the variance gate selects classical or unequal-variance parametric inference using the declared sample-size/skew rule. Both main families are retained as sensitivity where defined. A task-specified method overrides automatic routing and is recorded as requested. Version 1.2 restores the v1.0 routing policy after an externally scored v1.1 strict-gate trial regressed; the added robustness/audit evidence is retained.
+- For OLS, conventional coefficient SE/t/p/CI remain in the original coefficient fields. `coefficient.hc3` gives leverage-corrected heteroscedasticity-consistent SE/t/p/CI for the same estimate; HC3 is preferred for coefficient inference when Breusch–Pagan detects heteroscedasticity. Influence/leverage, Durbin–Watson, VIF, condition number and residual diagnostics are reported; none repairs confounding, dependence or model misspecification.
 - If `status` is `partial` or `insufficient_evidence`, read `status_reasons`, `reason`, and `analysis_errors`. Report the supported part and the precise limitation; never upgrade it to a completed claim.
 
 ## Plan mode: bind the analysis to the task
@@ -113,7 +117,7 @@ The canonical engine cannot know what arbitrary `output_contract` field names me
   --input /input/case.json --result /app/output/result.json
 ```
 
-`finalize` keeps all computed evidence, overlays top-level contract fields, refuses a wrong `case_id`, writes `contract_validation`, and exits nonzero if required keys are missing. An `ok` result may not leave a required field null; for a genuinely `partial`/`insufficient_evidence` result, put the key with null/[] plus the reason in `uncertainty` or the mapped explanation field and state the limit. Never rename or drop an original contract key. If no `output_contract` exists in the input, still retain the canonical `case_id`, status and evidence companions and tailor `report.md`/an added `answer.md` to the narrative request. See `references/contract-and-outputs.md` for schema and mapping patterns.
+`finalize` keeps all computed evidence, overlays top-level contract fields, refuses a wrong `case_id`, writes `contract_validation`, refreshes the result hash in `manifest.json`, and exits nonzero if required keys are missing. An `ok` result may not leave a required field null; for a genuinely `partial`/`insufficient_evidence` result, put the key with null/[] plus the reason in `uncertainty` or the mapped explanation field and state the limit. Never rename or drop an original contract key. The engine can also discover an explicit standalone `output_contract.json` when none is embedded in `case.json`. If no contract exists anywhere, still retain the canonical `case_id`, status and evidence companions and tailor `report.md`/an added `answer.md` to the narrative request. See `references/contract-and-outputs.md` for schema and mapping patterns.
 
 ## If the task needs more than the built-in operations
 
@@ -133,6 +137,7 @@ The canonical engine cannot know what arbitrary `output_contract` field names me
 - [ ] Multiplicity adjustments name their family; exploratory results are not stated as confirmed effects.
 - [ ] Interpretation distinguishes statistical from practical/causal claims and reports remaining uncertainty.
 - [ ] `report.md`, cleaned table, row-quality evidence, `result.json` and any claimed figure exist and agree.
+- [ ] Read `verification_report.json` (`all_core_invariants_passed`), `method_choice.md`, and `traceability_index.json`; confirm sensitivity refits and HC3 warnings are reflected in the narrative where relevant. These internal checks do not replace independent verification.
 - [ ] Every `output_contract` key is at top level of final `result.json`; `validate-output` reports `"valid": true` or the response honestly explains the missing/blocked item and partial status.
 
 Detailed formulas, decision rules, file schema, and recovery procedures: [methods](references/methods.md), [contract and outputs](references/contract-and-outputs.md), [plan schema](references/plan-schema.md), [troubleshooting](references/troubleshooting.md). A synthetic worked interface example is in `examples/minimal_demo/` and is explicitly **not** an official result.
