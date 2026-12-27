@@ -1,5 +1,5 @@
 {
-  "role": "actual_StatAudit_v1.1.0",
+  "role": "actual_StatAudit_v1.2.0",
   "case_id": "benchmark-synthetic-dirty",
   "status": "ok",
   "audit": {
@@ -237,7 +237,7 @@
       "decision": "no_evidence_of_variance_difference"
     },
     "independence": "Not testable from the table; requires the study design/provenance. Independent groups are assumed for this test, not established by it.",
-    "policy": "Auto (strict diagnostic gate): any group's pre-test normality rejection at alpha or max |skew|>1.5 -> Kruskal-Wallis; otherwise Levene median p<alpha -> Welch ANOVA, else classical ANOVA. Pairwise method is fixed by the omnibus choice and adjusted for multiplicity; parametric/rank alternatives remain as sensitivity."
+    "policy": "Auto: a normality rejection in a small group (n<30), or max |skew|>1.5 -> Kruskal-Wallis; otherwise Levene median p<alpha -> Welch ANOVA, else classical ANOVA. Pairwise method is fixed by the omnibus choice and adjusted for multiplicity; effect-test p-values never choose the method. Parametric/rank alternatives remain as sensitivity."
   },
   "sensitivity_analyses": [
     {

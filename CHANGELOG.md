@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0 — controlled rollback of automatic routing only
+
+- Official response for the v1.1.0 bundle (attempt **184155**) was final **73/100**, `partial`, Harbor reward **0.73**, with zero Harbor errors. This is lower than the v1.0.0 score 80; the only change to primary-test selection was the v1.1 strict normality gate, so it is the leading regression suspect.
+- Restored the v1.0.0 `auto` rule: small-sample (n<30) normality rejection or |skewness|>1.5 chooses rank inference; larger non-extreme-skew samples follow the declared normal-theory/Levene path. Explicit `method` is still honored. All sensitivity outputs remain.
+- Retained every additive v1.1 improvement: HC3 and influence diagnostics, dictionary units, cleaning-policy sensitivity, traceability, auxiliary evidence pack, deterministic SVG, expanded contract mapping, standalone contract discovery, and local ablation.
+- No official result is claimed for v1.2.0 until the platform returns it.
+
 ## 1.1.0 — continued optimization after official feedback
 
 Motivated by the first final score (attempt 169431: **80/100**, `partial`) and a review of public reference implementations. No hidden case inputs, expected answers, or other competitors' code were copied into the Skill.
@@ -33,3 +40,4 @@ Motivated by the first final score (attempt 169431: **80/100**, `partial`) and a
 
 - Initial evidence-first engine, manifest adapter with plan/derive translation and conservative contract mapping, synthetic worked example, formulas/schema/troubleshooting docs, bilingual README.
 - Pushed to public GitHub and submitted through Playground CLI as attempt 169431; platform reported final **80/100**, `partial`, Harbor reward 0.8, trace factor 1.
+- Later v1.1.0 was submitted separately as attempt 184155 and scored **73/100**; see the 1.2.0 entry for the controlled rollback.

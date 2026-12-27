@@ -1,4 +1,4 @@
-StatAudit 1.1.0 | schema stataudit.result/v1
+StatAudit 1.2.0 | schema stataudit.result/v1
 Input: examples\minimal_demo\input
 Output: examples\minimal_demo\expected_illustrative
 Mode: auto_exploratory

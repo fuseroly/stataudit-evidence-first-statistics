@@ -3,7 +3,7 @@
   "case_id": "example-synthetic-not-official-001",
   "tool": {
     "name": "StatAudit",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "schema": "stataudit.result/v1"
   },
   "settings": {
@@ -44,23 +44,23 @@
   "artifacts": [
     {
       "path": "result.json",
-      "bytes": 158006,
-      "sha256": "b58a80f4055067081d5d13f19b10a05fc4c51adc568b7dfff619b1536118c410"
+      "bytes": 158227,
+      "sha256": "0ba88ce809e11b1ac96ac0579840bd2f151b2853b1c63498d29b9173384fb3d7"
     },
     {
       "path": "analysis_evidence.json",
-      "bytes": 156715,
-      "sha256": "4529a8eb2e53c419019b17321db3e1d3e31ad76312740134d4fb43b653d6d472"
+      "bytes": 156936,
+      "sha256": "03777d56c00c51a02042d8476f847402921b101b53428cb611cb4ed450aa7549"
     },
     {
       "path": "report.md",
       "bytes": 14473,
-      "sha256": "6a9692e235a1424d01489f546af8824eafc9b39ab9d009bcee4a87ef7521ee15"
+      "sha256": "455393f586f6b43f175dbda8d5ec744be6b06d16fbc8280025e382efabd7fced"
     },
     {
       "path": "run.log",
       "bytes": 522,
-      "sha256": "2757a881531b67dd5536d67f8e333ceac555a3dcc7d346b0e066a79f3159002a"
+      "sha256": "6103165eddac182ee61f06c23bc8ab7765bb04c491b1471eb866833093dba0ae"
     },
     {
       "path": "desc_stats.csv",
@@ -69,13 +69,13 @@
     },
     {
       "path": "tests.json",
-      "bytes": 38111,
-      "sha256": "beb2084ffb956f84e3f160b5fa7691cd8b7cceb19e6161d166d9a89f43ca121d"
+      "bytes": 38175,
+      "sha256": "bd49cdc59a28a0926b7eb46dd8d3a65906a9fd6d9008a3d4e1e2a4d329258e39"
     },
     {
       "path": "interpretation.md",
       "bytes": 14473,
-      "sha256": "6a9692e235a1424d01489f546af8824eafc9b39ab9d009bcee4a87ef7521ee15"
+      "sha256": "455393f586f6b43f175dbda8d5ec744be6b06d16fbc8280025e382efabd7fced"
     },
     {
       "path": "method_choice.md",
@@ -99,8 +99,8 @@
     },
     {
       "path": "evidence/code/statcore.py",
-      "bytes": 74625,
-      "sha256": "b5a06fc93caa922e8d76c8e151958a3a6fa39037d0dc43fcc4c172b77244c84c"
+      "bytes": 74855,
+      "sha256": "113f61ae6fcafc872b864750d2f0d46e4b3bac7c2ae9652c5248b026ac3235a2"
     },
     {
       "path": "evidence/code/case_adapter.py",

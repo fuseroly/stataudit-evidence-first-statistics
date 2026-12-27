@@ -1,6 +1,6 @@
 # StatAudit evidence report — example-synthetic-not-official-001
 
-**Tool:** StatAudit 1.1.0
+**Tool:** StatAudit 1.2.0
 **Status:** `ok`
 **Analysis mode:** `auto_exploratory`
 **Alpha:** 0.05 | **Bootstrap resamples:** 1500 | **Seed:** 20250308

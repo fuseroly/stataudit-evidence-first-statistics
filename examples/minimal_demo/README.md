@@ -30,7 +30,7 @@ Then in that synthetic run only, the Agent reads `result.json` and reviews the c
 ## What the illustrative output shows
 
 - `report.md`: audit, descriptives, assumption diagnostics, primary Student t result, sensitivity Welch/Mann–Whitney, multiplicity note for the exploratory screen, and guarded interpretation.
-- `result.json`: the same computed evidence plus the four illustrative top-level contract fields and `contract_validation.valid=true`; v1.1 also emits `tests.json`, `desc_stats.csv`, `method_choice.md`, `interpretation.md`, `traceability_index.json`, `verification_report.json`, `manifest.json`, and executed-code copies under `evidence/code/`.
+- `result.json`: the same computed evidence plus the four illustrative top-level contract fields and `contract_validation.valid=true`; v1.1+ also emits `tests.json`, `desc_stats.csv`, `method_choice.md`, `interpretation.md`, `traceability_index.json`, `verification_report.json`, `manifest.json`, and executed-code copies under `evidence/code/`.
 - `cleaned.csv`, row-quality CSV and raw snapshot: transparent analysis view and row provenance. These are text artifacts from the synthetic input.
 
 The observed numeric values in `expected_illustrative/` were produced by running this repository's engine on this synthetic CSV; they are not hand-typed claims. Machine-specific paths in the illustrative log/JSON were sanitized to relative example paths. Authoritative general instructions live in `../../SKILL.md`; official fixed cases are supplied only by the evaluator.

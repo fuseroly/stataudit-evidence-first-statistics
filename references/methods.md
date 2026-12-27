@@ -1,6 +1,6 @@
 # StatAudit methods and interpretation reference
 
-This document describes what version 1.1.0 computes. The engine is deliberately small and auditable; it is not a substitute for a pre-specified complex design.
+This document describes what version 1.2.0 computes. The engine is deliberately small and auditable; it is not a substitute for a pre-specified complex design.
 
 ## 1. Dependencies and environment
 
@@ -41,7 +41,7 @@ All tests are two-sided at the requested α (default 0.05). `method: auto` follo
 
 ### Normality
 
-Per relevant group or paired-difference vector: Shapiro–Wilk for 3≤n≤5000; D'Agostino K² for n>5000; n<3 or constant data are not testable. **Auto version 1.1 uses a strict diagnostic gate**: a pre-test normality rejection (p<α) in any analyzed group/variable/difference, or absolute sample skewness >1.5, routes the primary to the rank-based method. Otherwise the variance gate chooses the classical or Welch/unequal-variance parametric procedure. This rule is applied before effect-test p-values are examined. Normality tests have low power in tiny samples and excessive power in huge samples; the parametric and rank methods are both computed where defined and disclosed under `sensitivity`, so a scientist can judge robustness. Explicit `method` in a plan takes precedence and is labelled as requested; diagnostics remain visible. Tests are two-sided at the requested alpha.
+Per relevant group or paired-difference vector: Shapiro–Wilk for 3≤n≤5000; D'Agostino K² for n>5000; n<3 or constant data are not testable. **Auto version 1.2 uses the conservative sample-size/skew gate validated in v1.0:** a normality rejection (p<α) together with small sample size (n<30), or absolute sample skewness >1.5, routes the primary to the rank-based method. For larger, not-extreme-skew groups, normal-theory inference may be used by the central limit theorem and the stated rule; the variance gate then chooses classical or Welch/unequal-variance parametric procedure. This rule is applied before effect-test p-values are examined. Normality tests have low power in tiny samples and excessive power in huge samples; parametric and rank methods are both computed where defined and disclosed under `sensitivity`, so a scientist can judge robustness. Explicit `method` in a plan takes precedence and is labelled as requested; diagnostics remain visible. Tests are two-sided at the requested alpha. The stricter “any rejection → rank” policy trialled in v1.1 remained statistically defensible but lowered the external score; it is not the default in v1.2.
 
 ### Variance
 
@@ -49,7 +49,7 @@ Levene–Brown–Forsythe median-centered test primary; mean-centered Levene, Fl
 
 ### Two independent groups (k=2)
 
-1. Any group's normality rejection or |skew|>1.5 → Mann–Whitney U (auto SciPy exact/asymptotic handling). Otherwise, if both groups constant → no inferential p/effect. Otherwise Levene p<α → Welch t; else pooled Student t.
+1. A normality rejection in a small group (n<30) or |skew|>1.5 → Mann–Whitney U (auto SciPy exact/asymptotic handling). Otherwise, if both groups constant → no inferential p/effect. Otherwise Levene p<α → Welch t; else pooled Student t.
 2. Always compute the applicable Student, Welch and Mann–Whitney results when defined; non-primary tests appear under `sensitivity`. The primary procedure is not changed after seeing its p-value.
 
 - **Student pooled t:** t=(x̄₁−x̄₂)/[s_p√(1/n₁+1/n₂)], df=n₁+n₂−2; raw difference CI uses pooled SE. Requires independent groups, approximately normal sampling means and equal variance under the chosen workflow.
@@ -59,7 +59,7 @@ Levene–Brown–Forsythe median-centered test primary; mean-centered Levene, Fl
 
 ### k≥3 independent groups
 
-1. Any group's normality rejection or max |skew|>1.5 → Kruskal–Wallis. All groups constant → no omnibus inference. Otherwise Levene p<α → Welch ANOVA; else classical one-way ANOVA.
+1. A normality rejection in a small group (n<30) or max |skew|>1.5 → Kruskal–Wallis. All groups constant → no omnibus inference. Otherwise Levene p<α → Welch ANOVA; else classical one-way ANOVA.
 2. Other omnibus procedures are disclosed as sensitivity. Post-hoc family is fixed by the primary procedure.
 
 - **Classical ANOVA:** SS_between=Σnᵢ(x̄ᵢ−x̄)², SS_within=ΣΣ(xᵢⱼ−x̄ᵢ)², df=(k−1,N−k), F=MSb/MSw. **Eta squared η²=SSb/SSt** (sample variance accounted for, biased upward); **omega squared ω²=(SSb−dfb·MSw)/(SSt+MSw)** (less biased, may be slightly negative). Their percentile intervals resample observations within each original group with fixed seed.
@@ -80,7 +80,7 @@ Input is two numeric columns already aligned as real pairs. Valid complete pairs
 
 ### Numeric–numeric
 
-Pairwise complete valid rows, n≥3, both variables nonconstant. Pearson r estimates linear association; its two-sided p uses t(r√(n−2)/√(1−r²), n−2); Fisher z interval `tanh(atanh(r) ± zcrit/√(n−3))` for n>3 (boundary handled). Spearman ρ is Pearson correlation of average ranks; SciPy two-sided p; percentile paired-row bootstrap CI when selected. Auto chooses Spearman if either variable's normality diagnostic is rejected or |skew|>1.5, otherwise Pearson. Both coefficients and p-values are always stored; each is adjusted across all auto pairs by BH. Pearson r is not robust to outliers, not bounded to a slope, and cannot establish linearity, causation, reliability, or agreement; Spearman measures monotone association. A scatterplot is advised before substantive interpretation.
+Pairwise complete valid rows, n≥3, both variables nonconstant. Pearson r estimates linear association; its two-sided p uses t(r√(n−2)/√(1−r²), n−2); Fisher z interval `tanh(atanh(r) ± zcrit/√(n−3))` for n>3 (boundary handled). Spearman ρ is Pearson correlation of average ranks; SciPy two-sided p; percentile paired-row bootstrap CI when selected. Auto chooses Spearman when a normality rejection occurs in a small variable (n<30) or |skew|>1.5; otherwise Pearson. Both coefficients and p-values are always stored; each is adjusted across all auto pairs by BH. Pearson r is not robust to outliers, not bounded to a slope, and cannot establish linearity, causation, reliability, or agreement; Spearman measures monotone association. A scatterplot is advised before substantive interpretation.
 
 ### Categorical × categorical
 

@@ -14,16 +14,16 @@
         "evidence/gain/baseline_dirty_raw.json",
         "evidence/gain/baseline_ols_raw.json"
       ],
-      "elapsed_seconds_dirty": 1.1564
+      "elapsed_seconds_dirty": 1.1587
     },
     {
-      "name": "stataudit_v1.1.0",
+      "name": "stataudit_v1.2.0",
       "description": "One generic Skill call with auto manifest discovery and evidence pack",
       "raw_outputs": [
         "evidence/gain/skill_dirty_raw.json",
         "evidence/gain/skill_ols_raw.json"
       ],
-      "elapsed_seconds_dirty": 4.2676
+      "elapsed_seconds_dirty": 4.2484
     }
   ],
   "dirty_inference_comparison": {

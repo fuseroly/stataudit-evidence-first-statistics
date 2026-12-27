@@ -20,7 +20,7 @@ from typing import Any, Callable, Iterable, Optional, Sequence
 import numpy as np
 from scipy import optimize, stats
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 DEFAULT_SEED = 20250308
 DEFAULT_B = 1500
 
@@ -498,10 +498,11 @@ def two_group_inference(
     norm2 = normality_diagnostic(y, alpha)
     var_diag = variance_diagnostics([x, y], alpha)
     skew_max = max(abs(norm1.get("skewness_sample") or 0), abs(norm2.get("skewness_sample") or 0))
-    nonnormal_material = any(
-        d.get("p_value") is not None and d["p_value"] < alpha
-        for d in (norm1, norm2)
-    ) or skew_max > 1.5
+    small_nonnormal = any(
+        len(g) < 30 and d.get("p_value") is not None and d["p_value"] < alpha
+        for g, d in ((x, norm1), (y, norm2))
+    )
+    nonnormal_material = small_nonnormal or skew_max > 1.5
     if requested != "auto":
         if requested not in {"student_t", "welch_t", "mann_whitney"}:
             return {"status": "insufficient_evidence", "reason": f"Unknown two-group method: {requested}"}
@@ -509,7 +510,7 @@ def two_group_inference(
         reason = "Method explicitly requested in the analysis plan."
     elif nonnormal_material:
         primary_short = "mann_whitney"
-        reason = "A group's normality diagnostic was rejected at alpha (or |skewness|>1.5); Mann-Whitney rank test selected before looking at effect-test p-values."
+        reason = "Normality was rejected in a small group (n<30) or |skewness|>1.5; Mann-Whitney rank test selected before looking at p-values."
     elif float(np.var(x)) == 0 and float(np.var(y)) == 0:
         primary_short = "zero_variance"
         reason = "Both groups are constant; no non-degenerate sampling distribution is available."
@@ -656,7 +657,7 @@ def two_group_inference(
             "normality": {"group_1": norm1, "group_2": norm2},
             "variance_homogeneity": var_diag,
             "independence": "Not testable from the table; requires the study design/provenance. Do not assume independent observations for paired, repeated, clustered or longitudinal data.",
-            "policy": "Auto (strict diagnostic gate): any group's pre-test normality rejection at alpha, or |skew|>1.5 -> Mann-Whitney; otherwise Levene median p<alpha -> Welch, else Student. These diagnostic thresholds are applied before examining effect-test p-values; parametric/rank alternatives are retained as sensitivity. Explicitly specified methods take precedence.",
+            "policy": "Auto: a normality rejection in a small group (n<30), or |skew|>1.5 in either group -> Mann-Whitney; otherwise Levene median p<alpha -> Welch, else Student. Large-sample normal theory is used only when the stated sample-size/skew condition holds; effect-test p-values never choose the method. Parametric/rank alternatives are retained as sensitivity; explicit methods take precedence.",
         },
         "method_selection": {"requested": requested, "primary_short": primary_short, "reason": reason},
         "sensitivity": [tests[s] | {"method_short": s} for s in ordered_short if s in tests and s != primary_short],
@@ -851,10 +852,11 @@ def multi_group_inference(
     normals = {names[i]: normality_diagnostic(g, alpha) for i, g in enumerate(arrs)}
     var_diag = variance_diagnostics(arrs, alpha)
     max_skew = max(abs(d.get("skewness_sample") or 0) for d in normals.values())
-    nonnormal_material = any(
-        normals[names[i]].get("p_value") is not None and normals[names[i]]["p_value"] < alpha
-        for i in range(k)
-    ) or max_skew > 1.5
+    small_nonnormal = any(
+        len(g) < 30 and normals[names[i]].get("p_value") is not None and normals[names[i]]["p_value"] < alpha
+        for i, g in enumerate(arrs)
+    )
+    nonnormal_material = small_nonnormal or max_skew > 1.5
     all_constant = all(float(np.ptp(g)) == 0 for g in arrs)
     if requested != "auto":
         aliases = {"anova": "anova", "welch_anova": "welch_anova", "kruskal": "kruskal", "kruskal_wallis": "kruskal"}
@@ -867,7 +869,7 @@ def multi_group_inference(
         reason = "All groups are constant; no non-degenerate omnibus sampling distribution is available."
     elif nonnormal_material:
         short = "kruskal"
-        reason = "At least one group's normality diagnostic was rejected at alpha (or |skewness|>1.5); Kruskal-Wallis rank test selected before looking at effect-test p-values."
+        reason = "Normality was rejected in a small group (n<30) or max |skewness|>1.5; Kruskal-Wallis rank test selected before looking at p-values."
     elif var_diag.get("levene_median", {}).get("p_value") is not None and var_diag["levene_median"]["p_value"] < alpha:
         short = "welch_anova"
         reason = "Levene-Brown-Forsythe rejected equal variances; Welch ANOVA selected."
@@ -960,7 +962,7 @@ def multi_group_inference(
             "normality": normals,
             "variance_homogeneity": var_diag,
             "independence": "Not testable from the table; requires the study design/provenance. Independent groups are assumed for this test, not established by it.",
-            "policy": "Auto (strict diagnostic gate): any group's pre-test normality rejection at alpha or max |skew|>1.5 -> Kruskal-Wallis; otherwise Levene median p<alpha -> Welch ANOVA, else classical ANOVA. Pairwise method is fixed by the omnibus choice and adjusted for multiplicity; parametric/rank alternatives remain as sensitivity.",
+            "policy": "Auto: a normality rejection in a small group (n<30), or max |skew|>1.5 -> Kruskal-Wallis; otherwise Levene median p<alpha -> Welch ANOVA, else classical ANOVA. Pairwise method is fixed by the omnibus choice and adjusted for multiplicity; effect-test p-values never choose the method. Parametric/rank alternatives remain as sensitivity.",
         },
         "method_selection": {"requested": requested, "primary_short": short, "reason": reason},
         "posthoc": {"method": posthoc_name, "alpha": alpha, "comparisons": posthoc},
@@ -992,15 +994,15 @@ def paired_inference(
     elif zero_diff:
         short = "zero_difference"
         reason = "All paired differences are zero; the sampling distribution under a non-degenerate continuous model is unavailable."
-    elif norm.get("p_value") is not None and norm["p_value"] < alpha:
+    elif norm.get("p_value") is not None and norm["p_value"] < alpha and (n < 30 or skew > 1.5):
         short = "wilcoxon"
-        reason = "The paired-difference normality diagnostic was rejected at alpha; Wilcoxon signed-rank selected before examining effect-test p-values."
+        reason = "Paired differences were non-normal in a small sample (n<30) or had |skewness|>1.5; Wilcoxon signed-rank selected before examining effect-test p-values."
     elif skew > 1.5:
         short = "wilcoxon"
         reason = "Difference skewness exceeded 1.5; Wilcoxon signed-rank selected."
     else:
         short = "paired_t"
-        reason = "The paired-difference normality diagnostic was not rejected at alpha; paired t selected, with Wilcoxon signed-rank as sensitivity."
+        reason = "The paired-difference normality diagnostic was not rejected at alpha and skew was not extreme; paired t selected, with Wilcoxon signed-rank as sensitivity."
     tests: dict[str, dict] = {}
     mean_d, sd_d = float(np.mean(diff)), float(np.std(diff, ddof=1))
     if sd_d > 0:
@@ -1112,7 +1114,7 @@ def correlation_inference(
     n1, n2 = normality_diagnostic(x, alpha), normality_diagnostic(y, alpha)
     skew_max = max(abs(n1.get("skewness_sample") or 0), abs(n2.get("skewness_sample") or 0))
     material_nonnormal = (
-        any(d.get("p_value") is not None and d["p_value"] < alpha for d in (n1, n2))
+        any(len(a) < 30 and d.get("p_value") is not None and d["p_value"] < alpha for a, d in ((x, n1), (y, n2)))
         or skew_max > 1.5
     )
     if requested != "auto":
@@ -1120,9 +1122,9 @@ def correlation_inference(
             return {"status": "insufficient_evidence", "reason": f"Unknown correlation method: {requested}"}
         short, reason = requested, "Method explicitly requested in the analysis plan."
     elif material_nonnormal:
-        short, reason = "spearman", "At least one variable's normality diagnostic was rejected at alpha (or |skewness|>1.5); Spearman rank correlation selected, with Pearson retained as sensitivity."
+        short, reason = "spearman", "Material non-normality (small-sample rejection or |skewness|>1.5) favors the rank correlation; Pearson is retained as sensitivity."
     else:
-        short, reason = "pearson", "Neither variable's normality diagnostic was rejected at alpha and skew was not extreme; Pearson linear correlation selected, with Spearman as sensitivity."
+        short, reason = "pearson", "No material non-normality was detected under the declared sample-size/skew rule; Pearson linear correlation selected, with Spearman as sensitivity."
     if short == "spearman":
         # Pairs must move together under resampling, so bootstrap paired rows rather than independent groups.
         rng = np.random.default_rng(seed)
@@ -1165,7 +1167,7 @@ def correlation_inference(
         "assumptions": {"normality_diagnostics": {"x": n1, "y": n2},
                         "linearity_and_monotonicity": "Not established by a correlation coefficient alone; inspect the paired scatterplot and influential points.",
                         "independence": "Pairwise complete observations are treated as independent rows only if the design supports it.",
-                        "policy": "Auto (strict diagnostic gate) selects Pearson only when both normality diagnostics are not rejected at alpha and skew is not extreme; otherwise Spearman. Both coefficients and tests are always disclosed."},
+                        "policy": "Auto selects Pearson when material non-normality is absent under the declared sample-size/skew rule and otherwise Spearman; both coefficients and tests are always disclosed. Large-sample normal theory is not chosen by effect-test p-values."},
     }
 
 

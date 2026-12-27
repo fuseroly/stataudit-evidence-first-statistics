@@ -2,7 +2,7 @@
   "schema_version": "stataudit.result/v1",
   "tool": {
     "name": "StatAudit",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "schema": "stataudit.result/v1"
   },
   "case_id": "example-synthetic-not-official-001",
@@ -467,7 +467,7 @@
               "decision": "no_evidence_of_variance_difference"
             },
             "independence": "Not testable from the table; requires the study design/provenance. Do not assume independent observations for paired, repeated, clustered or longitudinal data.",
-            "policy": "Auto (strict diagnostic gate): any group's pre-test normality rejection at alpha, or |skew|>1.5 -> Mann-Whitney; otherwise Levene median p<alpha -> Welch, else Student. These diagnostic thresholds are applied before examining effect-test p-values; parametric/rank alternatives are retained as sensitivity. Explicitly specified methods take precedence."
+            "policy": "Auto: a normality rejection in a small group (n<30), or |skew|>1.5 in either group -> Mann-Whitney; otherwise Levene median p<alpha -> Welch, else Student. Large-sample normal theory is used only when the stated sample-size/skew condition holds; effect-test p-values never choose the method. Parametric/rank alternatives are retained as sensitivity; explicit methods take precedence."
           },
           "method_selection": {
             "requested": "auto",
@@ -785,7 +785,7 @@
               "decision": "no_evidence_of_variance_difference"
             },
             "independence": "Not testable from the table; requires the study design/provenance. Do not assume independent observations for paired, repeated, clustered or longitudinal data.",
-            "policy": "Auto (strict diagnostic gate): any group's pre-test normality rejection at alpha, or |skew|>1.5 -> Mann-Whitney; otherwise Levene median p<alpha -> Welch, else Student. These diagnostic thresholds are applied before examining effect-test p-values; parametric/rank alternatives are retained as sensitivity. Explicitly specified methods take precedence."
+            "policy": "Auto: a normality rejection in a small group (n<30), or |skew|>1.5 in either group -> Mann-Whitney; otherwise Levene median p<alpha -> Welch, else Student. Large-sample normal theory is used only when the stated sample-size/skew condition holds; effect-test p-values never choose the method. Parametric/rank alternatives are retained as sensitivity; explicit methods take precedence."
           },
           "method_selection": {
             "requested": "auto",
@@ -1212,7 +1212,7 @@
           "method_selection": {
             "requested": "auto",
             "primary_short": "pearson",
-            "reason": "Neither variable's normality diagnostic was rejected at alpha and skew was not extreme; Pearson linear correlation selected, with Spearman as sensitivity."
+            "reason": "No material non-normality was detected under the declared sample-size/skew rule; Pearson linear correlation selected, with Spearman as sensitivity."
           },
           "both_coefficients": {
             "pearson": {
@@ -1257,7 +1257,7 @@
             },
             "linearity_and_monotonicity": "Not established by a correlation coefficient alone; inspect the paired scatterplot and influential points.",
             "independence": "Pairwise complete observations are treated as independent rows only if the design supports it.",
-            "policy": "Auto (strict diagnostic gate) selects Pearson only when both normality diagnostics are not rejected at alpha and skew is not extreme; otherwise Spearman. Both coefficients and tests are always disclosed."
+            "policy": "Auto selects Pearson when material non-normality is absent under the declared sample-size/skew rule and otherwise Spearman; both coefficients and tests are always disclosed. Large-sample normal theory is not chosen by effect-test p-values."
           },
           "n_rows_in_view": 18,
           "n_excluded": {},
@@ -1696,7 +1696,7 @@
           "decision": "no_evidence_of_variance_difference"
         },
         "independence": "Not testable from the table; requires the study design/provenance. Do not assume independent observations for paired, repeated, clustered or longitudinal data.",
-        "policy": "Auto (strict diagnostic gate): any group's pre-test normality rejection at alpha, or |skew|>1.5 -> Mann-Whitney; otherwise Levene median p<alpha -> Welch, else Student. These diagnostic thresholds are applied before examining effect-test p-values; parametric/rank alternatives are retained as sensitivity. Explicitly specified methods take precedence."
+        "policy": "Auto: a normality rejection in a small group (n<30), or |skew|>1.5 in either group -> Mann-Whitney; otherwise Levene median p<alpha -> Welch, else Student. Large-sample normal theory is used only when the stated sample-size/skew condition holds; effect-test p-values never choose the method. Parametric/rank alternatives are retained as sensitivity; explicit methods take precedence."
       },
       "method_selection": {
         "requested": "auto",
@@ -2014,7 +2014,7 @@
           "decision": "no_evidence_of_variance_difference"
         },
         "independence": "Not testable from the table; requires the study design/provenance. Do not assume independent observations for paired, repeated, clustered or longitudinal data.",
-        "policy": "Auto (strict diagnostic gate): any group's pre-test normality rejection at alpha, or |skew|>1.5 -> Mann-Whitney; otherwise Levene median p<alpha -> Welch, else Student. These diagnostic thresholds are applied before examining effect-test p-values; parametric/rank alternatives are retained as sensitivity. Explicitly specified methods take precedence."
+        "policy": "Auto: a normality rejection in a small group (n<30), or |skew|>1.5 in either group -> Mann-Whitney; otherwise Levene median p<alpha -> Welch, else Student. Large-sample normal theory is used only when the stated sample-size/skew condition holds; effect-test p-values never choose the method. Parametric/rank alternatives are retained as sensitivity; explicit methods take precedence."
       },
       "method_selection": {
         "requested": "auto",
@@ -2721,7 +2721,7 @@
           "decision": "no_evidence_of_variance_difference"
         },
         "independence": "Not testable from the table; requires the study design/provenance. Do not assume independent observations for paired, repeated, clustered or longitudinal data.",
-        "policy": "Auto (strict diagnostic gate): any group's pre-test normality rejection at alpha, or |skew|>1.5 -> Mann-Whitney; otherwise Levene median p<alpha -> Welch, else Student. These diagnostic thresholds are applied before examining effect-test p-values; parametric/rank alternatives are retained as sensitivity. Explicitly specified methods take precedence."
+        "policy": "Auto: a normality rejection in a small group (n<30), or |skew|>1.5 in either group -> Mann-Whitney; otherwise Levene median p<alpha -> Welch, else Student. Large-sample normal theory is used only when the stated sample-size/skew condition holds; effect-test p-values never choose the method. Parametric/rank alternatives are retained as sensitivity; explicit methods take precedence."
       },
       "method_selection": {
         "requested": "auto",
@@ -3039,7 +3039,7 @@
           "decision": "no_evidence_of_variance_difference"
         },
         "independence": "Not testable from the table; requires the study design/provenance. Do not assume independent observations for paired, repeated, clustered or longitudinal data.",
-        "policy": "Auto (strict diagnostic gate): any group's pre-test normality rejection at alpha, or |skew|>1.5 -> Mann-Whitney; otherwise Levene median p<alpha -> Welch, else Student. These diagnostic thresholds are applied before examining effect-test p-values; parametric/rank alternatives are retained as sensitivity. Explicitly specified methods take precedence."
+        "policy": "Auto: a normality rejection in a small group (n<30), or |skew|>1.5 in either group -> Mann-Whitney; otherwise Levene median p<alpha -> Welch, else Student. Large-sample normal theory is used only when the stated sample-size/skew condition holds; effect-test p-values never choose the method. Parametric/rank alternatives are retained as sensitivity; explicit methods take precedence."
       },
       "method_selection": {
         "requested": "auto",
