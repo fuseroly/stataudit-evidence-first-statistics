@@ -122,10 +122,11 @@ Further same-period observations:
 | Attempt | Code/routing | Final score | Note |
 |---:|---|---:|---|
 | 184155 | v1.1 strict gate + additive evidence | 73 | Harbor errors 0 |
-| 184175 | v1.2 restored v1.0 routing + additive evidence | **73.6667** | highest of later submissions |
+| 184175 | v1.2 restored v1.0 routing + additive evidence | 73.6667 | first v1.2 rollback submission |
 | 184256 | exact v1.0 tree re-submitted as control | 72.6667 | same code that scored 80 earlier; indicates scoring-time variation or stricter later judging |
+| 184301 | v1.2 final confirmation submission | **76** | highest of the four submissions on 2026-12-27; Harbor errors 0, `partial` |
 
-The best official score on record remains **80/100** from attempt 169431. Recent scores do not justify claiming that v1.2 is seven points better or worse than v1.0 in a stable ranking; they do show why the repository now records every attempt rather than only the best one. A final v1.2 confirmation submission was made with the historical score retained by the platform.
+The best official score on record remains **80/100** from attempt 169431. Recent scores do not justify claiming that v1.2 is seven points better or worse than v1.0 in a stable ranking; they do show why the repository records every attempt rather than only the best one. On 2026-12-27 the two v1.2 scores (73.6667 and 76) were above both the exact v1.0 control (72.6667) and v1.1 (73), but sampling/model variation is an explicit alternative explanation. All five permitted competition submissions were used; the platform retains the historical official best.
 
 ## Competition alignment and compliance
 
