@@ -353,107 +353,6 @@ def extract_units(manifest: Any) -> dict[str, str]:
     return units
 
 
-def _normalise_unit_label(unit: Any) -> Optional[str]:
-    if not isinstance(unit, str):
-        return None
-    s = unit.strip().strip("`* ")
-    if not s:
-        return None
-    if s.lower() in {"—", "-", "–", "n/a", "na", "none", "dimensionless", "unitless", "无量纲", "无单位"}:
-        return "unitless"
-    return s
-
-
-def parse_markdown_unit_tables(text: str) -> dict[str, str]:
-    """Read explicit Variable/Unit columns from real Markdown data dictionaries."""
-    out: dict[str, str] = {}
-    lines = text.splitlines()
-    i = 0
-    while i < len(lines):
-        line = lines[i].strip()
-        if not (line.startswith("|") and line.endswith("|")):
-            i += 1
-            continue
-        cells = [c.strip().strip("`* ").lower() for c in line.strip("|").split("|")]
-        unit_idx = next((j for j, c in enumerate(cells) if any(k in c for k in ("单位", "unit"))), None)
-        if unit_idx is None:
-            i += 1
-            continue
-        name_idx = next((j for j, c in enumerate(cells) if c in {"字段", "字段名", "变量", "变量名", "列", "列名", "指标", "特征", "variable", "variables", "column", "column name", "field", "name"}), 0)
-        i += 1
-        while i < len(lines) and lines[i].strip().startswith("|"):
-            row = [c.strip().strip("`* ") for c in lines[i].strip().strip("|").split("|")]
-            if all(set(c) <= set("-: ") for c in row if c):
-                i += 1
-                continue
-            if max(name_idx, unit_idx) < len(row):
-                col = row[name_idx].strip("`* ")
-                unit = _normalise_unit_label(row[unit_idx])
-                if col and unit:
-                    out.setdefault(col, unit)
-            i += 1
-    return out
-
-
-def units_from_dictionary_files(files: list[Path], manifest_path: Optional[Path]) -> tuple[dict[str, str], list[dict]]:
-    """Collect units from supplied metadata only (never inferred from values)."""
-    found: dict[str, str] = {}
-    ledger: list[dict] = []
-    for p in files:
-        if p.resolve() == (manifest_path.resolve() if manifest_path and manifest_path.exists() else None):
-            continue
-        name = p.name.lower()
-        ext = p.suffix.lower()
-        if not (any(k in name for k in ("dict", "codebook", "schema", "元数据", "数据字典")) or name in {"task.md", "readme.md"}):
-            continue
-        parsed: dict[str, str] = {}
-        try:
-            if ext in {".md", ".txt"}:
-                text, _ = decode_bytes(p.read_bytes())
-                # Only Markdown unit tables are accepted from narrative/dictionary files.
-                if ext == ".md" or "|" in text:
-                    parsed = parse_markdown_unit_tables(text)
-            elif ext == ".json":
-                try:
-                    parsed = {k: v for k, v in extract_units(json.loads(p.read_text(encoding="utf-8-sig"))).items() if _normalise_unit_label(v)}
-                    parsed = {k: _normalise_unit_label(v) for k, v in parsed.items() if _normalise_unit_label(v)}
-                except Exception:
-                    parsed = {}
-            elif ext in {".csv", ".tsv"}:
-                text, _ = decode_bytes(p.read_bytes())
-                rows = list(csv.reader(io.StringIO(text), delimiter="\t" if ext == ".tsv" else ","))
-                if rows:
-                    head = [h.strip().strip("`* ").lower() for h in rows[0]]
-                    ui = next((i for i, h in enumerate(head) if "unit" in h or "单位" in h), None)
-                    ni = next((i for i, h in enumerate(head) if h in {"variable", "column", "field", "name", "变量", "字段", "列", "指标"}), 0)
-                    if ui is not None:
-                        for row in rows[1:]:
-                            if max(ui, ni) < len(row):
-                                u = _normalise_unit_label(row[ui])
-                                if row[ni].strip() and u:
-                                    parsed[row[ni].strip().strip("`* ")] = u
-            elif ext in {".yaml", ".yml"}:
-                # Small dependency-free reader for the common `col: {unit: xx}` form.
-                text, _ = decode_bytes(p.read_bytes())
-                current = None
-                for line in text.splitlines():
-                    m = re.match(r"^\s{0,4}([A-Za-z_][A-Za-z0-9_ .-]*):\s*(.*)$", line)
-                    if m and not m.group(1).lower() in {"units", "columns", "variables", "schema"}:
-                        current = m.group(1).strip()
-                    mu = re.search(r"\bunit\s*:\s*[\"']?([^\"'#,}]+)", line)
-                    if mu and current:
-                        u = _normalise_unit_label(mu.group(1))
-                        if u:
-                            parsed[current] = u
-        except Exception:
-            parsed = {}
-        if parsed:
-            ledger.append({"path": p.name, "columns_with_units": len(parsed)})
-            for k, u in parsed.items():
-                found.setdefault(k, u)
-    return found, ledger
-
-
 def extract_sql_queries(manifest: Any) -> list[dict]:
     out: list[dict] = []
     seen: set[str] = set()
@@ -509,10 +408,7 @@ def discover_inputs(input_path: Path, manifest_path: Optional[Path], manifest: A
                 if rp not in {x.resolve() for x in files}:
                     files.append(p)
     manifest_resolved = manifest_path.resolve() if manifest_path and manifest_path.exists() else None
-    units = {k: (_normalise_unit_label(v) or v) for k, v in extract_units(manifest).items()}
-    dict_units, _unit_ledger = units_from_dictionary_files(files, manifest_path)
-    for k, u in dict_units.items():
-        units.setdefault(k, u)
+    units = extract_units(manifest)
     inline = extract_inline_tables(manifest, filename=manifest_path.name if manifest_path else "case.json")
     for label, tab in inline:
         digest = sha256_bytes(json.dumps(tab["rows"], sort_keys=True, ensure_ascii=False, default=str).encode("utf-8"))
@@ -577,8 +473,6 @@ def discover_inputs(input_path: Path, manifest_path: Optional[Path], manifest: A
                                        "columns": tab["columns"], "rows": tab["rows"], "_parse_warnings": tab.get("_parse_warnings", {}), "_units": units})
             elif ext in DB_EXT:
                 db_tables, db_notes = read_sqlite(p, raw_hash, rel)
-                for _t in db_tables:
-                    _t["_units"] = dict(units)
                 tables.extend(db_tables)
                 notes.extend(db_notes)
             elif ext in INKNOWN_BINARY:
@@ -627,7 +521,7 @@ def discover_inputs(input_path: Path, manifest_path: Optional[Path], manifest: A
                               "sql": q["sql"], "error": type(exc).__name__ + ": " + str(exc),
                               "handling": "Recorded as a query failure; no result was invented. Other datasets remain usable."})
     # If only inline tables exist, keep input_path as proper root.
-    return tables, _unit_ledger, notes
+    return tables, [], notes
 
 
 def read_sqlite(path: Path, raw_hash: str, rel: str) -> tuple[list[dict], list[dict]]:
@@ -1147,109 +1041,11 @@ def analyze_ols(table: dict, schema: list[dict], dataset_id: str, target: str, p
     return base
 
 
-def _refit_summary(refit: dict) -> dict:
-    """Compact, machine-checkable summary of a sensitivity refit (never the primary)."""
-    if refit.get("status") != "ok" or not refit.get("primary"):
-        return {"status": refit.get("status", "insufficient_evidence"), "reason": refit.get("reason")}
-    p = refit["primary"]
-    return {"status": "ok", "method": p.get("method"), "method_short": p.get("method_short"),
-            "statistic_name": p.get("statistic_name"), "statistic": p.get("statistic"),
-            "df": p.get("df"), "p_value": p.get("p_value"), "n_used": refit.get("n_used"),
-            "effect_sizes": [{"symbol": e.get("symbol"), "estimate": e.get("estimate"), "ci": e.get("ci")}
-                             for e in p.get("effect_sizes", [])[:2]],
-            "estimates": [{"name": e.get("name"), "estimate": e.get("estimate"), "ci": e.get("ci")}
-                          for e in p.get("estimates", [])[:2]]}
-
-
-def add_sensitivity_analyses(datasets_out: list[dict], views: dict, *, alpha: float, seed: int, B: int) -> None:
-    """Attach same-method sensitivity refits after duplicate/outlier candidates.
-
-    Primary results are never replaced. This makes robustness to defensible
-    alternative cleaning views explicit rather than merely promising it.
-    """
-    for ds in datasets_out:
-        dsid = ds["dataset_id"]
-        original, schema, packed = views[dsid]
-        active_view, ledger, audit, flags = packed
-        smap = {s["name"]: s for s in schema}
-        dedup_rows = None
-        if audit["duplicates"]["n_extra_duplicate_rows"] and not ledger:
-            dedup_rows, _ = apply_duplicate_policy(original, "drop_exact")
-        for r in ds.get("results", []):
-            if r.get("type") == "group_comparison" and r.get("status") == "ok" and r.get("primary"):
-                short = r["primary"].get("method_short")
-                outcome, group = r.get("outcome"), r.get("group")
-                sens: list[dict] = []
-                if dedup_rows is not None:
-                    try:
-                        refit = analyze_group(dedup_rows, schema, dsid, outcome, group,
-                                              alpha=r.get("alpha", alpha), seed=core.stable_seed("sens_dup", dsid, r["id"], base=seed),
-                                              B=min(B, 600), requested=short, rid=r["id"] + "__dedup_sensitivity")
-                        sens.append({"analysis": "exclude_exact_duplicate_rows",
-                                     "rationale": "Alternative provenance view if identical rows are confirmed data-entry duplicates; primary retained all records.",
-                                     "rows_removed": audit["duplicates"]["n_extra_duplicate_rows"],
-                                     "removed_row_ids": [rid for grp in audit["duplicates"]["groups_row_ids_first200"] for rid in grp[1:]],
-                                     "result": _refit_summary(refit)})
-                    except Exception as exc:
-                        sens.append({"analysis": "exclude_exact_duplicate_rows", "status": "failed", "reason": type(exc).__name__ + ": " + str(exc)})
-                try:
-                    flagged = [rid for rid, f in flags.items() if outcome in (f.get("outlier_tukey_columns") or [])]
-                except Exception:
-                    flagged = []
-                if flagged:
-                    drop = set(flagged)
-                    alt = dict(active_view, rows=[row for row in active_view["rows"] if row["_row_id"] not in drop])
-                    try:
-                        refit = analyze_group(alt, schema, dsid, outcome, group,
-                                              alpha=r.get("alpha", alpha), seed=core.stable_seed("sens_out", dsid, r["id"], base=seed),
-                                              B=min(B, 600), requested=short, rid=r["id"] + "__tail_sensitivity")
-                        sens.append({"analysis": "exclude_tukey_1_5_iqr_tail_candidates_for_outcome",
-                                     "rationale": "Alternative sensitivity view only; tails may be genuine measurements and were not removed from the primary analysis.",
-                                     "rows_removed": len(flagged), "removed_row_ids": flagged,
-                                     "result": _refit_summary(refit)})
-                    except Exception as exc:
-                        sens.append({"analysis": "exclude_tukey_1_5_iqr_tail_candidates_for_outcome", "status": "failed", "reason": type(exc).__name__ + ": " + str(exc)})
-                if sens:
-                    r["sensitivity_analyses"] = sens
-            elif r.get("type") == "ols_regression" and r.get("status") == "ok":
-                ids = (r.get("diagnostics", {}).get("cooks_distance", {}) or {}).get("row_ids_first50") or []
-                if ids and isinstance(active_view, dict):
-                    drop = set(ids)
-                    alt = dict(active_view, rows=[row for row in active_view["rows"] if row["_row_id"] not in drop])
-                    try:
-                        refit = core.ols_regression(alt, r.get("target"), r.get("predictors") or [], alpha=r.get("alpha", alpha))
-                        if refit.get("status") == "ok":
-                            compact = {"status": "ok", "method": "Classical OLS refit on rows excluding Cook's D > 4/n candidates",
-                                       "n_complete": refit["n_complete"], "model": refit["model"],
-                                       "coefficients": [{"term": c["term"], "estimate": c["estimate"], "std_error": c["std_error"],
-                                                         "p_value": c["p_value"], "ci": c["ci"],
-                                                         "hc3": c["hc3"]} for c in refit["coefficients"]]}
-                        else:
-                            compact = {"status": refit.get("status"), "reason": refit.get("reason")}
-                        r["sensitivity_analyses"] = [{"analysis": "exclude_influence_candidates_cooks_d_gt_4_over_n",
-                                                      "rationale": "Diagnostics-guided sensitivity only, not an automatic deletion rule and not a confirmatory refit.",
-                                                      "rows_removed": len(ids), "removed_row_ids": ids, "result": compact}]
-                    except Exception as exc:
-                        r["sensitivity_analyses"] = [{"analysis": "exclude_influence_candidates_cooks_d_gt_4_over_n", "status": "failed",
-                                                      "reason": type(exc).__name__ + ": " + str(exc)}]
-
-
 def _plt():
     import matplotlib
     matplotlib.use("Agg", force=True)
-    matplotlib.rcParams["svg.hashsalt"] = "stataudit-1.1.0"
-    matplotlib.rcParams["svg.fonttype"] = "none"
     import matplotlib.pyplot as plt
     return plt
-
-
-def _save_figure(fig, path: Path) -> None:
-    # Suppress run timestamps in SVG metadata so re-running identical inputs/options
-    # yields byte-identical evidence figures and artifact hashes.
-    if str(path).lower().endswith(".svg"):
-        fig.savefig(path, dpi=170, bbox_inches="tight", facecolor="white", metadata={"Date": None})
-    else:
-        fig.savefig(path, dpi=170, bbox_inches="tight", facecolor="white")
 
 
 def render_group_plot(table: dict, res: dict, figdir: Path, name: str, seed: int) -> list[str]:
@@ -1297,7 +1093,7 @@ def render_group_plot(table: dict, res: dict, figdir: Path, name: str, seed: int
     for ext in ("png", "svg"):
         rel = f"figures/{name}.{ext}"
         (figdir.parent).mkdir(parents=True, exist_ok=True)
-        _save_figure(fig, figdir.parent / rel)
+        fig.savefig(figdir.parent / rel, dpi=170, bbox_inches="tight", facecolor="white")
         paths.append(rel)
     plt.close(fig)
     return paths
@@ -1325,7 +1121,7 @@ def render_histogram(table: dict, col: str, unit: str, figdir: Path, name: str) 
     paths = []
     for ext in ("png", "svg"):
         rel = f"figures/{name}.{ext}"
-        _save_figure(fig, figdir.parent / rel)
+        fig.savefig(figdir.parent / rel, dpi=170, bbox_inches="tight", facecolor="white")
         paths.append(rel)
     plt.close(fig)
     return paths
@@ -1372,7 +1168,7 @@ def render_corr_heatmap(table: dict, schema: list[dict], figdir: Path, name: str
     paths = []
     for ext in ("png", "svg"):
         rel = f"figures/{name}.{ext}"
-        _save_figure(fig, figdir.parent / rel)
+        fig.savefig(figdir.parent / rel, dpi=170, bbox_inches="tight", facecolor="white")
         paths.append(rel)
     plt.close(fig)
     return paths
@@ -1405,30 +1201,6 @@ def extract_output_contract(manifest: Any) -> Any:
                     walk(v, depth + 1)
     walk(manifest)
     return found[0] if found else None
-
-
-def resolve_output_contract(manifest: Any, input_path: Optional[Path] = None) -> Any:
-    """Prefer manifest contract; fall back to an explicit standalone contract document."""
-    direct = extract_output_contract(manifest)
-    if direct is not None:
-        return direct
-    if input_path is None:
-        return None
-    roots = [input_path if input_path.is_dir() else input_path.parent]
-    candidates: list[Path] = []
-    for root in roots:
-        if root.exists():
-            candidates.extend(sorted(p for p in root.iterdir() if p.is_file() and p.name.lower().startswith("output_contract") and p.suffix.lower() in {".json", ".md", ".txt"}))
-    for p in candidates:
-        try:
-            text = p.read_text(encoding="utf-8-sig")
-            if p.suffix.lower() == ".json":
-                obj = json.loads(text)
-                return obj.get("output_contract", obj) if isinstance(obj, dict) else obj
-            return text
-        except Exception:
-            continue
-    return None
 
 
 def contract_field_names(contract: Any) -> list[str]:
@@ -1783,13 +1555,6 @@ def build_report(result: dict) -> str:
                         elif s.get("comparisons"):
                             pass
                     lines.append("")
-                if r.get("sensitivity_analyses"):
-                    lines.append("**Cleaning-policy sensitivity refits (primary result unchanged):**")
-                    for s in r["sensitivity_analyses"]:
-                        rr = s.get("result") or {}
-                        eff_txt = "; ".join(f"{e.get('symbol')}={fmt_num(e.get('estimate'))} ({ci_text(e.get('ci'))})" for e in (rr.get("effect_sizes") or []))
-                        lines.append(f"- {s.get('analysis')}: removed {s.get('rows_removed')} row(s) ({', '.join(s.get('removed_row_ids') or [])[:300]}); status={rr.get('status')}; n={rr.get('n_used')}; same-method p={fmt_p(rr.get('p_value'))}" + (f"; {eff_txt}" if eff_txt else "") + ". " + str(s.get("rationale") or s.get("reason") or ""))
-                    lines.append("")
                 lines.append(f"**Figure guidance:** {r.get('plot_suggestion')}\n")
             elif r.get("type") == "paired_comparison":
                 lines.append(f"#### `{r['id']}` — paired {r['outcome_1']} vs {r['outcome_2']}\n")
@@ -1813,20 +1578,13 @@ def build_report(result: dict) -> str:
                 if r.get("status") == "ok":
                     m = r["model"]
                     lines.append(f"Complete n={r['n_complete']}; R²={fmt_num(m.get('r_squared'))}, adjusted R²={fmt_num(m.get('adjusted_r_squared'))}, overall F({m.get('df_model')},{m.get('df_residual')})={fmt_num(m.get('overall_F'))}, p={fmt_p(m.get('overall_F_p'))}; residual SE={fmt_num(m.get('residual_standard_error'))}.\n")
-                    lines.append("| Term | Estimate | Classical SE | Classical p | Classical 95% CI | HC3 SE | HC3 p | HC3 95% CI |")
-                    lines.append("|---|---:|---:|---:|---|---:|---:|---|")
+                    lines.append("| Term | Estimate (target units per predictor unit) | SE | t | p | 95% CI | BH q (slopes) |")
+                    lines.append("|---|---:|---:|---:|---:|---|---:|")
                     for c in r.get("coefficients", []):
-                        hc = c.get("hc3") or {}
-                        lines.append(f"| {c['term']} | {fmt_num(c.get('estimate'), 6)} | {fmt_num(c.get('std_error'))} | {fmt_p(c.get('p_value'))} | {ci_text(c.get('ci'), 6)} | {fmt_num(hc.get('std_error'))} | {fmt_p(hc.get('p_value'))} | {ci_text(hc.get('ci'), 6)} |")
-                    d = r.get("diagnostics", {})
-                    lines.append(f"\nEstimate is in target units per one-unit increase of the named predictor (conditional on the other listed predictors). Classical SE/t/CI/p fields remain the conventional OLS output; HC3 is the leverage-corrected robust alternative for the same estimate and is preferred when homoscedasticity is rejected.\n")
-                    lines.append(f"Residual Shapiro-Wilk p={fmt_p(d.get('residual_normality', {}).get('p_value'))}; Breusch-Pagan p={fmt_p(d.get('breusch_pagan', {}).get('p_value'))}; max VIF={fmt_num(max([v for v in d.get('vif', {}).values() if v is not None], default=None))}; Durbin-Watson={fmt_num(d.get('durbin_watson'))}; max Cook's D={fmt_num(d.get('cooks_distance', {}).get('max'))} ({d.get('cooks_distance', {}).get('n_above_threshold')} above 4/n).\n")
+                        lines.append(f"| {c['term']} | {fmt_num(c.get('estimate'), 6)} | {fmt_num(c.get('std_error'))} | {fmt_num(c.get('t_statistic'))} | {fmt_p(c.get('p_value'))} | {ci_text(c.get('ci'), 6)} | {fmt_p(c.get('q_value_bh_slopes'))} |")
+                    lines.append(f"\nResidual Shapiro-Wilk p={fmt_p(r['diagnostics']['residual_normality'].get('p_value'))}; Breusch-Pagan p={fmt_p(r['diagnostics']['breusch_pagan'].get('p_value'))}; max VIF={fmt_num(max([v for v in r['diagnostics']['vif'].values() if v is not None], default=None))}.\n")
                     for w in r.get("warnings", []):
                         lines.append(f"- {w}")
-                    for s in r.get("sensitivity_analyses", []) or []:
-                        rr = s.get("result") or {}
-                        m2 = rr.get("model") or {}
-                        lines.append(f"- Sensitivity ({s.get('analysis')}): removed {s.get('rows_removed')} influence candidate row(s); n={rr.get('n_complete', rr.get('n'))}; adjusted R²={fmt_num(m2.get('adjusted_r_squared'))}; overall p={fmt_p(m2.get('overall_F_p'))}. Primary model unchanged.")
                 lines.append(f"\n**Interpretation:** {r.get('interpretation')}\n")
             elif r.get("type") == "categorical_association":
                 lines.append(f"#### `{r['id']}` — {r['variable_x']} × {r['variable_y']}\n")
@@ -1862,230 +1620,8 @@ def build_report(result: dict) -> str:
         lines.append(f"- {u}")
     lines.append("- Independence, pairing validity, data provenance, variable definitions and units cannot be established by the numbers alone. Confirm them against the input task and data dictionary.\n- A non-significant test is not evidence of equivalence; a significant test is not proof of a material or causal effect. Confidence intervals describe uncertainty of the stated estimand under assumptions.\n- Outliers were flagged, not automatically classified as errors. Tail observations may be genuine and can carry scientific information.\n")
     lines.append("## Reproducibility\n")
-    lines.append(f"- Re-run the same command with `--seed {result.get('settings', {}).get('seed')} --bootstrap {result.get('settings', {}).get('bootstrap')}` on the same unmodified input. Exact tests are deterministic; bootstrap intervals use fixed seeds and stratified resampling. Environment and package versions are recorded in `result.json` under `environment`.\n- Evidence artifacts: `result.json` (machine-readable values), `tests.json` (inference objects), `desc_stats.csv` (descriptive table), `method_choice.md` (method rationale), `interpretation.md`/`report.md`, `traceability_index.json` (finding-to-source chain), `cleaned*.csv`, raw snapshots, row flags, `evidence/code/` (executed-code copies), `verification_report.json` (internal invariants), `manifest.json` (artifact SHA-256), and `run.log`.\n")
+    lines.append(f"- Re-run the same command with `--seed {result.get('settings', {}).get('seed')} --bootstrap {result.get('settings', {}).get('bootstrap')}` on the same unmodified input. Exact tests are deterministic; bootstrap intervals use fixed seeds and stratified resampling. Environment and package versions are recorded in `result.json` under `environment`.\n- Evidence artifacts: `result.json` (machine-readable values), `cleaned*.csv` (canonicalized view; original rows in raw snapshots), `audit/row_quality_*.csv` (row flags), `run.log` (execution record).\n")
     return "\n".join(lines).rstrip() + "\n"
-
-
-def enrich_traceability(result: dict) -> None:
-    """Bind each finding to its raw source, estimand, method, assumption and test record."""
-    index: dict[str, dict] = {}
-    for ds in result.get("datasets", []):
-        dsid, src = ds.get("dataset_id"), ds.get("source", {})
-        smap = {s["name"]: s for s in ds.get("schema", [])}
-        for r in ds.get("results", []):
-            if not isinstance(r, dict) or r.get("type") == "descriptive_request":
-                continue
-            typ = r.get("type")
-            cols: list[str] = []
-            if typ == "group_comparison":
-                cols = [r.get("outcome"), r.get("group")]
-            elif typ == "correlation":
-                cols = [r.get("variable_x"), r.get("variable_y")]
-            elif typ == "paired_comparison":
-                cols = [r.get("outcome_1"), r.get("outcome_2")]
-            elif typ == "ols_regression":
-                cols = [r.get("target")] + list(r.get("predictors") or [])
-            elif typ == "categorical_association":
-                cols = [r.get("variable_x"), r.get("variable_y")]
-            cols = [c for c in cols if c]
-            p = r.get("primary") or {}
-            analysis_n = r.get("n_used") if "n_used" in r else r.get("n_pairs") if "n_pairs" in r else r.get("n_complete")
-            trace = {
-                "finding_id": r.get("id"), "dataset_id": dsid, "type": typ, "status": r.get("status"),
-                "raw_data": {"path": src.get("path"), "relative_path": src.get("relative_path"),
-                             "format": src.get("format"), "sha256": src.get("sha256"),
-                             "sqlite_table": src.get("table"), "read_only_sql": src.get("query"),
-                             "columns_used": cols,
-                             "column_units": {c: smap.get(c, {}).get("unit", "not specified") for c in cols},
-                             "input_rows": ds.get("audit", {}).get("n_rows"),
-                             "rows_in_primary_view": ds.get("rows_in_primary_view"),
-                             "analysis_n": analysis_n, "row_ids": "Use audit/row_quality_*.csv; source row IDs are stable r00001... order (SQLite/CSV)."},
-                "method_ref": {"pointer": f"$.datasets[dataset_id={dsid}].results[id={r.get('id')}].primary.method", "value": p.get("method") or r.get("method")},
-                "method_selection_ref": f"$.datasets[dataset_id={dsid}].results[id={r.get('id')}].method_selection",
-                "assumptions_ref": f"$.datasets[dataset_id={dsid}].results[id={r.get('id')}].assumptions",
-                "test_ref": f"$.datasets[dataset_id={dsid}].results[id={r.get('id')}].primary",
-                "effect_size_ref": f"$.datasets[dataset_id={dsid}].results[id={r.get('id')}].primary.effect_sizes",
-                "confidence_interval_refs": f"$.datasets[dataset_id={dsid}].results[id={r.get('id')}].primary.estimates[*].ci and .effect_sizes[*].ci",
-                "conclusion_ref": f"report.md#id={r.get('id')}; interpretation.md",
-                "sensitivity_ref": f"$.datasets[dataset_id={dsid}].results[id={r.get('id')}].sensitivity_analyses",
-                "computation_code": "evidence/code/statcore.py and statlab.py (copied from the executed version)",
-            }
-            r["trace"] = trace
-            index[str(r.get("id"))] = {"dataset_id": dsid, "type": typ, "status": r.get("status"),
-                                       "method": p.get("method") or r.get("method"), "analysis_n": analysis_n,
-                                       "source_sha256": src.get("sha256"), "columns_used": cols,
-                                       "evidence_pointer": f"$.datasets[dataset_id={dsid}].results[id={r.get('id')}]"}
-    result["traceability_index"] = index
-    result["traceability_protocol"] = "stataudit.traceability/v1: finding -> source SHA-256/table/columns/units -> design & method selection -> assumptions/diagnostics -> statistic/df/p -> estimate/effect/CI -> sensitivity -> report; generated from the executed result object."
-
-
-def write_desc_stats_csv(path: Path, result: dict) -> None:
-    fields = ["dataset_id", "column", "role", "unit", "n_valid", "n_missing", "mean", "sd_sample", "sem",
-              "ci95_low", "ci95_high", "median", "q1", "q3", "min", "max", "iqr", "skewness_sample", "excess_kurtosis_sample"]
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=fields)
-        w.writeheader()
-        for ds in result.get("datasets", []):
-            for x in ds.get("descriptive", {}).get("numeric", []):
-                ci = x.get("mean_ci") or {}
-                w.writerow({"dataset_id": ds["dataset_id"], "column": x.get("column"), "role": "numeric",
-                            "unit": x.get("unit"), "n_valid": x.get("n"), "n_missing": next((s.get("n_missing") for s in ds.get("schema", []) if s.get("name") == x.get("column")), None),
-                            "mean": x.get("mean"), "sd_sample": x.get("sd_sample"), "sem": x.get("sem"),
-                            "ci95_low": ci.get("low"), "ci95_high": ci.get("high"), "median": x.get("median"),
-                            "q1": x.get("q1"), "q3": x.get("q3"), "min": x.get("min"), "max": x.get("max"),
-                            "iqr": x.get("iqr"), "skewness_sample": x.get("skewness_sample"),
-                            "excess_kurtosis_sample": x.get("excess_kurtosis_sample")})
-        for ds in result.get("datasets", []):
-            for cat in ds.get("descriptive", {}).get("categorical", []):
-                w.writerow({"dataset_id": ds["dataset_id"], "column": cat.get("column"), "role": "categorical",
-                            "unit": "not applicable", "n_valid": cat.get("n_nonmissing"), "n_missing": cat.get("n_missing")})
-
-
-def write_method_choice(result: dict, path: Path) -> None:
-    lines = [f"# Method choices — {result.get('case_id')}", "",
-             "Each choice is made from the actual estimand, design information in the supplied task/plan, and diagnostics computed before inspecting the primary p-value. Sensitivity results never replace the primary method.", ""]
-    for ds in result.get("datasets", []):
-        for r in ds.get("results", []):
-            if not isinstance(r, dict) or r.get("type") == "descriptive_request":
-                continue
-            p = r.get("primary") or {}
-            sel = r.get("method_selection") or {}
-            lines.append(f"## `{r.get('id')}` — {r.get('type')}")
-            lines.append(f"- **Dataset:** `{ds.get('dataset_id')}`; source `{(ds.get('source') or {}).get('relative_path') or (ds.get('source') or {}).get('path')}`.")
-            lines.append(f"- **Selected:** {p.get('method') or r.get('method') or 'none (analysis not estimable)'}.")
-            lines.append(f"- **Rule/reason:** {sel.get('reason') or r.get('reason') or 'See result evidence.'}")
-            if p:
-                lines.append(f"- **Statistic:** {p.get('statistic_name')}={fmt_num(p.get('statistic'))}; df={p.get('df')}; p={fmt_p(p.get('p_value'))}.")
-                for e in p.get("effect_sizes", []) or []:
-                    lines.append(f"- **Effect:** {effect_text(e)}")
-            if r.get("sensitivity"):
-                alt = [s.get("method") or s.get("method_short") for s in r["sensitivity"] if isinstance(s, dict) and (s.get("method") or s.get("method_short"))]
-                if alt:
-                    lines.append("- **Alternative-method sensitivity:** " + "; ".join(alt) + ".")
-            if r.get("sensitivity_analyses"):
-                for s in r["sensitivity_analyses"]:
-                    rr = s.get("result") or {}
-                    lines.append(f"- **Cleaning sensitivity — {s.get('analysis')}:** removed {s.get('rows_removed')} row(s); status={rr.get('status')}; p={fmt_p(rr.get('p_value') if 'p_value' in rr else (rr.get('model') or {}).get('overall_F_p'))}. Primary unchanged.")
-            if r.get("warnings"):
-                lines.append("- **Warnings:** " + " ".join(str(x) for x in r["warnings"]))
-            lines.append("- **Trace:** " + json.dumps(r.get("trace", {}).get("raw_data", {}), ensure_ascii=False)[:1200])
-            lines.append("")
-    path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
-
-
-def write_figure_catalog(result: dict, outdir: Path) -> Optional[str]:
-    entries: list[dict] = []
-    for ds in result.get("datasets", []):
-        for rel in ds.get("figures", []) or []:
-            if not isinstance(rel, str) or not rel.endswith(".png"):
-                continue
-            stem = Path(rel).stem
-            if stem.startswith("group__"):
-                purpose = "Compare a numeric outcome's distribution and individual observations across independent groups."
-                choice = "Boxplot (median, quartiles, non-outlier whiskers) with jittered raw observations and a mean diamond. Raw points expose sample size, skew and tail candidates; bars without uncertainty would hide them."
-                caution = "Display only, not a causal ordering or significance marker. Groups must be design-appropriate; paired/clustered data need a different display."
-            elif stem.startswith("distribution__"):
-                purpose = "Describe one numeric variable's shape, center and spread."
-                choice = "Histogram with mean and median reference lines and n in title; bins chosen from sample size."
-                caution = "Visual shape complements, not replaces, numeric summaries and diagnostics; histogram appearance depends on binning."
-            elif stem == "correlation_heatmap":
-                purpose = "Overview of pairwise linear association among numeric columns."
-                choice = "Diverging color scale fixed at -1 to 1 with numeric annotations; descriptive only."
-                caution = "Heatmap does not establish causality, linearity or independence and can hide non-monotone dependence; inspect pair scatterplots."
-            else:
-                purpose, choice, caution = "Descriptive figure generated from the actual table.", "See filename and report.", "Not inferential evidence."
-            entries.append({"png": rel, "svg": rel[:-4] + ".svg" if (outdir / (rel[:-4] + ".svg")).exists() else None,
-                            "dataset_id": ds.get("dataset_id"), "purpose": purpose, "selection_reason": choice, "cautions": caution})
-    if not entries:
-        return None
-    rel = "figures/index.json"
-    write_json(outdir / rel, {"schema_version": "stataudit.figures/v1", "figures": entries})
-    return rel
-
-
-def write_verification_report(result: dict, outdir: Path) -> dict:
-    """Machine self-check of structural/numeric invariants; not a substitute for external grading."""
-    checks: list[dict] = []
-    def add(name: str, ok: bool, detail: Any = None) -> None:
-        checks.append({"name": name, "passed": bool(ok), "detail": detail})
-    add("valid_json_roundtrip", True, "result object is JSON-safe; no non-finite numeric values")
-    bad = _meaningful_nonfinite(result)
-    add("no_nonfinite_numbers", not bad, bad[:20])
-    add("case_id_present", bool(result.get("case_id")))
-    add("honest_status", result.get("status") in {"ok", "partial", "insufficient_evidence", "failed", "completed", "success"}, result.get("status"))
-    for ds in result.get("datasets", []):
-        dsid = ds.get("dataset_id")
-        clean_rel = (ds.get("artifacts") or {}).get("cleaned_table")
-        raw_rel = (ds.get("artifacts") or {}).get("raw_snapshot")
-        if clean_rel and (outdir / clean_rel).exists():
-            with (outdir / clean_rel).open(encoding="utf-8", newline="") as f:
-                count = sum(1 for _ in csv.DictReader(f))
-            add(f"{dsid}: cleaned row count", count == ds.get("rows_in_primary_view"), {"cleaned_csv_rows": count, "declared": ds.get("rows_in_primary_view")})
-        if raw_rel and (outdir / raw_rel).exists():
-            with (outdir / raw_rel).open(encoding="utf-8", newline="") as f:
-                count = sum(1 for _ in csv.DictReader(f))
-            add(f"{dsid}: raw snapshot row count", count == ds.get("audit", {}).get("n_rows"), {"snapshot_rows": count, "audit": ds.get("audit", {}).get("n_rows")})
-        src = ds.get("source") or {}
-        if src.get("path") and Path(src["path"]).exists() and src.get("sha256"):
-            add(f"{dsid}: source hash unchanged", sha256_file(Path(src["path"])) == src["sha256"])
-        for r in ds.get("results", []):
-            rid = r.get("id")
-            if r.get("type") == "descriptive_request":
-                continue
-            if r.get("status") == "ok" and r.get("primary"):
-                p = r["primary"]
-                pv = p.get("p_value")
-                add(f"{rid}: p in [0,1]", pv is None or (core.finite_number(pv) is not None and 0 <= pv <= 1), pv)
-                dfs_ok = True
-                for v in ([p.get("df")] if not isinstance(p.get("df"), list) else p.get("df")):
-                    if v is not None and not (core.finite_number(v) is not None and float(v) > 0):
-                        dfs_ok = False
-                add(f"{rid}: positive finite df where applicable", dfs_ok, p.get("df"))
-                ci_ok = True
-                for e in (p.get("estimates") or []) + (p.get("effect_sizes") or []):
-                    if isinstance(e, dict) and isinstance(e.get("ci"), dict):
-                        lo, hi = e["ci"].get("low"), e["ci"].get("high")
-                        if core.finite_number(lo) is None or core.finite_number(hi) is None or lo > hi:
-                            ci_ok = False
-                add(f"{rid}: CI endpoints ordered and finite", ci_ok)
-            if r.get("type") == "group_comparison" and isinstance(r.get("groups"), list):
-                declared = r.get("n_used")
-                total = sum(g.get("n", 0) for g in r["groups"])
-                add(f"{rid}: group n sums to n_used", total == declared, {"sum_groups": total, "n_used": declared})
-            if r.get("type") == "ols_regression" and r.get("status") == "ok":
-                for c in r.get("coefficients", []):
-                    if isinstance(c.get("hc3"), dict):
-                        ci = c["hc3"].get("ci") or {}
-                        if not (core.finite_number(c["hc3"].get("std_error")) and c["hc3"]["std_error"] > 0 and ci.get("low", 1) <= ci.get("high", 0)):
-                            add(f"{rid}:{c.get('term')} HC3 finite ordered", False)
-                            break
-                else:
-                    add(f"{rid}: HC3 intervals finite and ordered", True)
-    passed = sum(c["passed"] for c in checks)
-    report = {"schema_version": "stataudit.verification/v1", "checked_invariants": len(checks), "passed": passed,
-              "failed": len(checks) - passed, "all_core_invariants_passed": passed == len(checks),
-              "scope": "Internal consistency, numeric domain/order, row accounting and source immutability. External independent statistical references and official grading are separate; see repository development tests.",
-              "checks": checks}
-    write_json(outdir / "verification_report.json", report)
-    return report
-
-
-def write_artifact_manifest(result: dict, outdir: Path) -> dict:
-    entries = []
-    for rel in result.get("artifacts", []):
-        if rel in {"manifest.json"} or not isinstance(rel, str):
-            continue
-        p = outdir / rel
-        if p.exists() and p.is_file():
-            entries.append({"path": rel, "bytes": p.stat().st_size, "sha256": sha256_file(p)})
-    manifest = {"schema_version": "stataudit.artifact-manifest/v1", "case_id": result.get("case_id"),
-                "tool": result.get("tool"), "settings": result.get("settings"), "environment": result.get("environment"),
-                "source_hashes": result.get("sources"), "artifacts": entries, "manifest_excludes_itself": True,
-                "reproduce_example": "python3 evidence/code/statlab.py analyze --input <immutable input dir> --out <new output dir> --work <new work dir> --seed "
-                                     + str((result.get("settings") or {}).get("seed")) + " --bootstrap " + str((result.get("settings") or {}).get("bootstrap"))}
-    write_json(outdir / "manifest.json", manifest)
-    return manifest
 
 
 def package_versions() -> dict:
@@ -2199,7 +1735,7 @@ def analyze_pipeline(input_path: Path, outdir: Path, workdir: Path, *, case_arg:
         raise ValueError("Require 0<alpha<1, bootstrap>=20, seed>=0.")
     case_id, prompt = case_identity(manifest, input_path)
     task_file = find_task_file(input_path, manifest_path)
-    tables, unit_metadata_sources, notes = discover_inputs(input_path, manifest_path, manifest)
+    tables, _, notes = discover_inputs(input_path, manifest_path, manifest)
     # Guard against duplicate IDs (for example same SQL query listed twice).
     used_ids: Counter = Counter()
     for t in tables:
@@ -2274,16 +1810,7 @@ def analyze_pipeline(input_path: Path, outdir: Path, workdir: Path, *, case_arg:
             go = plan_obj["group_order"]
             if op.get("group") in go and isinstance(go[op["group"]], list):
                 op["group_order"] = go[op["group"]]
-    # Preserve declared bin-label order when a derived categorical column is the grouping factor.
-    if explicit:
-        for op in ops:
-            if not isinstance(op, dict) or op.get("group_order"):
-                continue
-            for entry in derived_ledger:
-                if entry.get("status") == "applied" and op.get("group") == entry.get("name") and isinstance(entry.get("labels"), list):
-                    op["group_order"] = list(entry["labels"])
-                    break
-    contract = resolve_output_contract(manifest, input_path)
+    contract = extract_output_contract(manifest)
     required_fields = contract_field_names(contract)
     cleaning = plan_obj.get("cleaning", {}) if isinstance(plan_obj.get("cleaning", {}), dict) else {}
     dup_policy = str(cleaning.get("duplicate_policy", plan_obj.get("duplicate_policy", "retain")))
@@ -2302,8 +1829,6 @@ def analyze_pipeline(input_path: Path, outdir: Path, workdir: Path, *, case_arg:
         log.append(f"Task narrative: {task_file} sha256={sha256_file(task_file)}")
     log.append(f"Settings: alpha={alpha} bootstrap={B} seed={seed} duplicate_policy={dup_policy} outlier_policy={outlier_policy}")
     log.append(f"Discovered datasets: {len(tables)}")
-    for u in unit_metadata_sources:
-        log.append("Unit metadata: " + json.dumps(json_safe(u), ensure_ascii=False))
     for n in notes:
         log.append("Input note: " + json.dumps(json_safe(n), ensure_ascii=False))
     datasets_out: list[dict] = []
@@ -2358,9 +1883,6 @@ def analyze_pipeline(input_path: Path, outdir: Path, workdir: Path, *, case_arg:
             datasets_out.append({"dataset_id": dsid, "label": table.get("label"), "source": table.get("source"),
                                  "schema": schema, "audit": audit, "cleaning_ledger": ledger,
                                  "rows_in_primary_view": len(view["rows"]), **analysis})
-    # Additional same-method refits show robustness to alternative defensible
-    # cleaning views; originals stay primary and unchanged.
-    add_sensitivity_analyses(datasets_out, views, alpha=alpha, seed=seed, B=B)
     # Write primary-view cleaned tables, untouched-value snapshots, and row-level flags.
     for ds in datasets_out:
         dsid = ds["dataset_id"]
@@ -2441,10 +1963,7 @@ def analyze_pipeline(input_path: Path, outdir: Path, workdir: Path, *, case_arg:
         if failed and datasets_out:
             status = "partial"
             reasons.append(f"{len(failed)} planned operation(s) could not be fully completed; see results/analysis_errors.")
-    auxiliary = ["desc_stats.csv", "tests.json", "interpretation.md", "method_choice.md",
-                 "traceability_index.json", "verification_report.json", "manifest.json",
-                 "evidence/code/statlab.py", "evidence/code/statcore.py", "evidence/code/case_adapter.py"]
-    artifacts = ["result.json", "analysis_evidence.json", "report.md", "run.log"] + auxiliary + list(dict.fromkeys(artifacts))
+    artifacts = ["result.json", "analysis_evidence.json", "report.md", "run.log"] + list(dict.fromkeys(artifacts))
     sources = []
     for ds in datasets_out:
         s = dict(ds["source"])
@@ -2471,7 +1990,7 @@ def analyze_pipeline(input_path: Path, outdir: Path, workdir: Path, *, case_arg:
         "inferential_results": [r for r in all_results if r.get("type") not in {"descriptive_request"}],
         "uncertainty": list(dict.fromkeys(uncertainty)), "manual_confirmation": list(dict.fromkeys(uncertainty)),
         "warnings": [n for n in notes] + [e for d in datasets_out for e in d.get("analysis_errors", [])],
-        "input_notes": notes, "unit_metadata_sources": unit_metadata_sources, "change_record": change_record, "artifacts": artifacts,
+        "input_notes": notes, "change_record": change_record, "artifacts": artifacts,
         "applied_plan": {"source": auto_plan_source or ("explicit_plan_file" if plan_path else "auto_exploratory"),
                          "analyses": ops, "cleaning": cleaning, "plan_adapter_notes": plan_obj.get("plan_adapter_notes", [])},
         "derived_columns": derived_ledger,
@@ -2479,20 +1998,6 @@ def analyze_pipeline(input_path: Path, outdir: Path, workdir: Path, *, case_arg:
                             "contract_fill_status": "not_required" if not required_fields else "pending_mapping",
                             "instruction": "Preserve every computed value here. When output_contract is present, its required fields are mapped to TOP LEVEL automatically where a computed value is unambiguous. Review and overwrite any remaining needs_agent_mapping entries using finalize --values; never rename/delete required keys or invent unavailable values."},
     }
-    result["table_selection"] = {
-        "datasets": [{"dataset_id": d["dataset_id"], "source": d.get("source"), "rows": d.get("audit", {}).get("n_rows")} for d in datasets_out],
-        "reason": ("Resolved from explicit plan selectors (manifest/hints/unique matching columns)." if explicit else
-                   ("One tabular dataset discovered." if len(datasets_out) == 1 else "Auto mode retains all discovered tables; primary substantive reporting must select the task-relevant one.")),
-    }
-    result["failures"] = [
-        {"id": r.get("id"), "dataset_id": r.get("dataset_id"), "type": r.get("type"),
-         "status": r.get("status"), "reason": r.get("reason") or r.get("error")}
-        for r in all_results if isinstance(r, dict) and r.get("status") not in {"ok", None}
-    ] + list(notes)
-    enrich_traceability(result)
-    figure_catalog_rel = write_figure_catalog(result, outdir)
-    if figure_catalog_rel and figure_catalog_rel not in artifacts:
-        artifacts.append(figure_catalog_rel)
     # If a required name already exists as a canonical top-level or primary result field, do not hide that fact.
     already = [n for n in required_fields if n in result]
     result["output_contract"]["already_top_level"] = already
@@ -2524,25 +2029,9 @@ def analyze_pipeline(input_path: Path, outdir: Path, workdir: Path, *, case_arg:
         log.append(f"Output contract: required={len(required_fields)} auto_mapped={len(auto_values)} unresolved={len(unresolved_fields)}")
     write_json(outdir / "analysis_evidence.json", canonical_evidence)
     write_json(outdir / "result.json", result)
-    report_text = build_report(result)
-    (outdir / "report.md").write_text(report_text, encoding="utf-8")
-    (outdir / "interpretation.md").write_text(report_text, encoding="utf-8")
-    write_desc_stats_csv(outdir / "desc_stats.csv", result)
-    write_json(outdir / "tests.json", {"schema_version": "stataudit.tests/v1", "case_id": case_id,
-                                       "settings": settings, "tests": result.get("inferential_results", []),
-                                       "traceability_protocol": result.get("traceability_protocol")})
-    write_method_choice(result, outdir / "method_choice.md")
-    write_json(outdir / "traceability_index.json", {"schema_version": "stataudit.traceability/v1",
-                                                    "case_id": case_id, "index": result["traceability_index"],
-                                                    "protocol": result["traceability_protocol"]})
-    code_dir = outdir / "evidence" / "code"
-    code_dir.mkdir(parents=True, exist_ok=True)
-    for src_name in ("statlab.py", "statcore.py", "case_adapter.py"):
-        shutil.copyfile(SCRIPT_DIR / src_name, code_dir / src_name)
+    (outdir / "report.md").write_text(build_report(result), encoding="utf-8")
     log.append(f"Completed: status={status} datasets={len(datasets_out)} results={len(all_results)} artifacts={len(artifacts)}")
     (outdir / "run.log").write_text("\n".join(log) + "\n", encoding="utf-8")
-    write_verification_report(result, outdir)
-    write_artifact_manifest(result, outdir)
     return result
 
 
@@ -2557,7 +2046,7 @@ def finalize_output(case_path: Optional[Path], canonical_path: Path, values_path
     cid = expected or cid
     if "case_id" in values and str(values["case_id"]) != str(cid):
         raise ValueError(f"case_id mismatch: expected {cid!r}, overlay has {values['case_id']!r}.")
-    required = contract_field_names(resolve_output_contract(manifest, case_path))
+    required = contract_field_names(extract_output_contract(manifest))
     merged = dict(canonical)
     for k, v in values.items():
         if k == "case_id":
@@ -2578,22 +2067,6 @@ def finalize_output(case_path: Optional[Path], canonical_path: Path, values_path
         merged["output_contract"]["needs_agent_mapping"] = validation["missing_fields"] + validation["null_fields"]
     # canonical evidence file may be same path as output; atomic replacement means read-before-write is already complete.
     write_json(out_path, merged)
-    # The initial artifact manifest hashed the pre-overlay result. Refresh that
-    # one entry (and only that entry) so final contract completion keeps the
-    # SHA-256 evidence pack internally consistent.
-    manifest_file = out_path.parent / "manifest.json"
-    if manifest_file.exists():
-        try:
-            mf = json.loads(manifest_file.read_text(encoding="utf-8"))
-            for entry in mf.get("artifacts", []):
-                if entry.get("path") == out_path.name:
-                    entry["bytes"] = out_path.stat().st_size
-                    entry["sha256"] = sha256_file(out_path)
-            mf["post_finalize_refresh"] = {"updated": [out_path.name], "note": "Result hash refreshed after validated contract overlay; canonical pre-overlay evidence remains in analysis_evidence.json."}
-            write_json(manifest_file, mf)
-        except Exception:
-            # Finalization validity must not depend on optional manifest refresh.
-            pass
     if not validation["valid"]:
         raise ValueError("Contract validation failed: " + json.dumps(validation, ensure_ascii=False))
     return {"status": "ok", "out": str(out_path), "case_id": cid, **validation}
@@ -2636,7 +2109,7 @@ def cmd_inspect(args: argparse.Namespace) -> int:
                                 "columns": [{"name": s["name"], "role": s["role"], "unit": s["unit"], "missing": s["n_missing"],
                                              "invalid_numeric": s["n_numeric_invalid"], "unique": s["unique_nonmissing"]} for s in schema]})
     inv["notes"] = notes
-    inv["output_contract"] = resolve_output_contract(manifest, inp)
+    inv["output_contract"] = extract_output_contract(manifest)
     if args.out:
         write_json(Path(args.out), inv)
     print(json.dumps(json_safe(inv), ensure_ascii=False, indent=2))
@@ -2715,7 +2188,7 @@ def _finish_command(parser: argparse.ArgumentParser, args: argparse.Namespace) -
         manifest = read_json_if_possible(Path(args.input))
         exp, _ = case_identity(manifest, Path(args.input))
         exp = result.get("case_id") or exp
-        required = contract_field_names(resolve_output_contract(manifest, Path(args.input)))
+        required = contract_field_names(extract_output_contract(manifest))
         rep = validate_result_object(result, required, str(exp))
         print(json.dumps(json_safe(rep), ensure_ascii=False, indent=2))
         return 0 if rep["valid"] else 2

@@ -54,6 +54,7 @@ desktop.ini
 /results/
 /figures/
 /audit/
+/evidence/
 /cleaned.csv
 /cleaned_*.csv
 /analysis_evidence.json

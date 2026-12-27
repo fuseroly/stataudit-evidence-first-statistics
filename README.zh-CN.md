@@ -14,15 +14,14 @@ StatAudit 是为 **Agentic Science Playground 题目 `challenge-c0e1e220`「统�
 
 | 模块 | 实际能力 |
 |---|---|
-| 多格式读取 | 自动嗅探分隔符/编码的 CSV/TSV/文本表、JSON/JSONL、清单内联表、SQLite 表/视图、清单或 SQL 文件中的单条只读 SELECT/WITH、独立 `output_contract*.json/.md/.txt`；从随附 Markdown/JSON/CSV/YAML 字典的显式单位列读取单位；无表头的纯数值 `.data` 使用诚实生成的通用列名；保存来源与 SHA-256 |
+| 多格式读取 | 自动嗅探分隔符/编码的 CSV/TSV/文本表、JSON/JSONL、清单内联表、SQLite 表/视图、清单或 SQL 文件中的单条只读 SELECT/WITH；无表头的纯数值 `.data` 会使用诚实生成的通用列名；保存来源与 SHA-256 |
 | 质量审计 | 逐列缺失数、非法数值及行号；全字段精确重复组；Tukey 1.5/3×IQR 围栏与 MAD 改进 z 尾部候选；仅采用输入元数据中的单位；**先标记、不静默删除、不拿 0 补缺失** |
 | 描述统计 | n、均值、样本标准差、SEM、均值 t 区间、线性 type-7 四分位数/中位数、极值、IQR、偏度、峰度、MAD、CV；分类频数 |
 | 独立两组 | 根据分布与方差诊断自动选 Student 合并方差 t、Welch 异方差 t 或 Mann–Whitney；原始单位均值差区间、Cohen d/Hedges g 及区间、秩二列相关、Hodges–Lehmann 位移、优势概率 |
 | 多组 | 经典单因素 ANOVA（η²、ω² 及组内 bootstrap 区间）、Welch ANOVA、Kruskal–Wallis；按主检验配套 Tukey HSD、Games–Howell 或带并列校正的 Dunn+Holm；保留其他方法的敏感性结果；自动筛查记录跨结局与跨相关对的多重校正家族 |
 | 配对与关联 | 配对 t/Cohen dz 及区间、Wilcoxon 符号秩与匹配秩二列相关；Pearson/Spearman 相关与区间；卡方、小样本 2×2 Fisher 精确检验、优势比、Cramér V；不同/不明单位无法解释原始差时显式警告 |
-| 探索性 OLS | 原始单位系数、经典 SE/t/p/CI **及 HC3 稳健 SE/t/p/CI**、总体 F、R²/调整 R²、残差 Shapiro–Wilk、Breusch–Pagan、VIF、条件数、Durbin–Watson、杠杆值与 Cook 距离行号；拒绝把观察性回归写成因果，不靠逐步 p 值筛变量 |
-| 清洗策略敏感性 | 主结果不变，同方法重拟合展示排除后出现精确重复行或排除该结局 Tukey 尾部候选后的变化；OLS 存在 Cook 距离候选时另报影响力候选排除敏感性 |
-| 可读可复核产物 | `result.json` 完整机器证据、带克制解释的 `report.md`/`interpretation.md`、`tests.json`、`desc_stats.csv`、`method_choice.md`、从结论追溯到原始来源的 `traceability_index.json`、内部不变量 `verification_report.json`、产物哈希 `manifest.json`、已执行代码副本、规范化 `cleaned*.csv`、原始快照、逐行质量 CSV、确定性 PNG/SVG 图与图件索引、包版本、输入哈希、固定种子 |
+| 探索性 OLS | 原始单位系数、SE/t/p/CI、总体 F、R²/调整 R²、残差 Shapiro–Wilk、Breusch–Pagan、VIF、条件数；拒绝把观察性回归写成因果，不靠逐步 p 值筛变量 |
+| 可读可复核产物 | `result.json` 完整机器证据、带克制解释的 `report.md`、规范化 `cleaned*.csv`、原始值快照、逐行质量 CSV、适用时的 PNG/SVG 描述图、包版本、输入哈希、固定种子及确定性 bootstrap |
 | 契约闭环 | 对无歧义的常见 `output_contract` 字段做保守自动映射并记录依据；Agent 复核语义、覆盖任务特有字段；`finalize` 原子回填、验证 `case_id`、`validate-output` 对缺失字段关闭式失败 |
 
 完整入口见 [SKILL.md](SKILL.md)，公式、假设与边界见[方法参考](references/methods.md)。
@@ -63,8 +62,6 @@ submission/                         # Git 仓库根目录，也是 Skill 提交�
 ├── SUBMISSION.md                   # 中文提交说明：好任务 / 好作品 / 好效果
 ├── GITHUB_URL.txt                  # 公开仓库链接
 ├── README.md / README.zh-CN.md     # 英文 / 中文项目文档
-├── CHANGELOG.md / LIMITS.md       # 版本改进记录与适用边界
-├── gain_report.json                 # 本地合成消融，明确不是官方分数
 ├── requirements.txt                # 本地验证依赖与可选包
 ├── scripts/
 │   ├── statlab.py                  # CLI、读取、审计台账、图、报告、契约工具
@@ -76,8 +73,6 @@ submission/                         # Git 仓库根目录，也是 Skill 提交�
 │   ├── plan-schema.md              # 显式分析计划接口
 │   └── troubleshooting.md          # 异常处理与恢复
 ├── templates/                      # 明确标注为接口占位的计划/回填模板
-├── benchmark/compare_baseline.py   # 可复跑朴素基线对照并重建原始合成输出
-├── evidence/gain/                  # 实际基线与 Skill 原始输出摘录
 └── examples/minimal_demo/          # 合成输入与示意输出，不是官方结果
 ```
 
@@ -85,13 +80,10 @@ submission/                         # Git 仓库根目录，也是 Skill 提交�
 
 ## 验证事实与边界
 
-- **数值交叉核对**：**113/113** 项通过；与 SciPy、statsmodels 和闭式公式比较统计量、自由度、p 值、区间、效应量、Tukey、Welch ANOVA、经典 OLS、HC3 稳健 SE/t/t 参考 p/CI、Cook 距离、杠杆值、Durbin–Watson、VIF、Breusch–Pagan。
+- **数值交叉核对**：90/90 项通过；与 SciPy、statsmodels 和闭式公式比较统计量、自由度、p 值、区间、效应量、Tukey、Welch ANOVA、OLS 系数/SE/t/p、VIF、Breusch–Pagan。
 - **清单适配测试**：6/6 项通过；覆盖 `analysis_plan` 别名/嵌套问题单、保守 `derive`（分箱/比值/表达式）、列名大小写与空格解析、显式分组子集与顺序、JSON Schema 必填/可选区分、常见契约字段自动映射与状态枚举，以及未知字段保留待人工映射而不编造。
 - **端到端合成测试**：18 行脏 CSV 的缺失/非法/精确重复/尾部候选审计、默认保留策略、确定性复跑；显式去重 16 行主视图与原始 18 行审计并存；5 个计划操作、SQLite 2 表 + 1 个只读查询 + 1 个故意失败查询的如实记录；纯数值 OLS、内联 JSON、契约回填、错误 case_id 拒绝、常量/过小样本不崩溃且不发明 p 值、无表输入不虚构结果均通过。
 - **规模冒烟**：公开 Iris（150×5）、Wine（178×14，补公开列名）、Concrete（1030×9）工程测试无分析错误；Wine 单文件、默认 1500 次 bootstrap 的 13 个分组分析与 12 张图在本机约 17 秒完成；Concrete 的探索 OLS 成功给出 8 个预测项、R²≈0.6155。它们是工程观察，不是官方得分。
-- **v1.1/v1.2 继续优化验证**：第二轮回归 7/7 场景组通过，覆盖主结果不变的重复/尾部清洗敏感性、字节确定的辅助证据与 SVG/manifest 哈希、异方差 OLS 的 HC3 稳健推断、SQLite 输入的真实 Markdown 数据字典单位、三套公开 UCI 重建夹具上声明的样本量/偏度自动路由、扩展契约映射和独立契约文档发现。新开发测试位于 Skill 提交目录之外。
-- **v1.1 系列默认负载实测**：默认 bootstrap 1500 且开启图件时，三套公开 UCI 重建夹具本机分别耗时5.67秒（Iris）、4.29秒（Wine）、4.86秒（Concrete），合计14.83秒；每例均 `status=ok`、3/3计划发现完成、自动契约有效、所有声明产物存在、17–18/18项内部核对通过。单次耗时会有波动。v1.2 在外部评分显示 v1.1 严格门槛回退后，恢复了原 v1.0 的自动路由规则。
-- **本地消融对照**：[gain_report.json](gain_report.json) 在同一批合成输入上对比明确标注的朴素程序化基线与实际 StatAudit 输出。证据清单覆盖为 0/12 对 12/12；基线更快，本项目不宣称降低计算耗时。这不是基础 Agent 原始运行，也不是官方评分；原始输出在 `evidence/gain/`，由 [benchmark/compare_baseline.py](benchmark/compare_baseline.py) 重建。
 - **不提供的能力**：生存分析、混合/纵向模型、聚类稳健推断、多重插补、正式等价/非劣效及因果识别等。遇到这类真实需求应说明边界并用正确方法，不能用内置标准检验冒充；也不负责实验设计、样本量估算或论文写作。
 - **不编造隐藏明细**：仓库记录平台返回的官方总评结果（见下节）；不包含隐藏案例逐案输出、分项分数或基础 Agent 对比数字。
 
@@ -112,12 +104,10 @@ submission/                         # Git 仓库根目录，也是 Skill 提交�
 
 以上是平台对本次提交返回的官方总评，不是自报分数。该账号通过状态接口未获得数值化分项明细；尝试读取脱敏评分日志返回退出码 3（仅题目所有者/协作者/管理员可读），因此仓库不编造任何分项得分或隐藏案例诊断。此前的本地数值核对、适配测试与公开数据冒烟属于工程证据，不替代该外部总评。
 
-下一版优化包（v1.1.0）被接收为 attempt **184155**（提交包 SHA-256 `4826a66c2c9d7495ecde9a60d057c39f60354f19e06da601f3423d29d8857035`）。平台于 2026-12-27T09:31:20Z 返回的最终官方结果为 **73/100**、`outcome=partial`、Harbor reward `0.73`、`harbor_errors=0`，完成评分。我们如实记录这次回退；v1.2.0 恢复原自动路由规则并保留增量证据改进。平台还返回了该 attempt 的受保护查看器链接，但 agent token 访问得到 HTTP 401，未读取任何隐藏评测内容。在此修订时最佳官方成绩仍为 80/100，v1.2.0 的官方结果尚待提交返回。
-
 ## 竞赛亮点与合规
 
 - **实际效果**：每个结论绑定原始单位估计、区间、匹配效应量、n/排除、统计量/df、p 值与解释；多重比较家族明确，自动筛查标为探索性。
 - **可靠体验**：退化/常量/过小样本、非法数值、过量缺失、未知单位、查询失败和软件边界都会显式暴露；结果 JSON 不含 NaN/Infinity，计算可确定性复跑。
 - **创新增益**：不是换名包装 t 检验，而是将分布/方差诊断、假设匹配、效应区间、敏感性对照、单位与设计边界、审计台账、契约回填串成可执行证据工作流；分层/配对 bootstrap 与自动多重校正有固定规则与种子。
 - **生态贡献**：英文操作手册、公式参考、输出结构、计划模板、故障恢复、中文提交说明与合成示例可独立复用。
-- **合规与卫生**：Skill 仅文本、无符号链接、无官方预制答案、无凭证；提交说明与示例均声明合成性质与结论边界。请勿提交 API token、口令、个人隐私或私有运行时数据。仓库无须登录即可阅读，并区分平台实际返回结果与本地验证。官方 attempt 169431/v1.0.0 与 184155/v1.1.0 分别得80/100与73/100；之后文档更新只记录结果，不改变已评分包。v1.2.0 尚待自己的正式回执。
+- **合规与卫生**：Skill 仅文本、无符号链接、无官方预制答案、无凭证；提交说明与示例均声明合成性质与结论边界。请勿提交 API token、口令、个人隐私或私有运行时数据。仓库无须登录即可阅读，并区分平台实际返回结果与本地验证。本次提交的官方总评为 80/100（`partial`）；之后的文档更新只记录结果，不改变已评分提交包。
